@@ -13,7 +13,7 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-zM5cLoGUwwCveqtU8q2mGiNoneLlTSNNOPvoCOXHg0k=' https://cdn.tailwindcss.com https://unpkg.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-CnUhrprZsazQV4r2WUGrvo0JLMkHDwMaIed/HNh2PUQ=' https://cdn.tailwindcss.com https://unpkg.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>シフト作成アプリ</title>
@@ -146,6 +146,10 @@ const DEFAULT_QUALIFICATIONS = ["介護福祉士", "実務者研修", "初任者
 const CONTACT_EMAIL = "kaigo.app.lab@gmail.com";
 const CONTACT_TYPES = ["ご質問", "不具合の報告", "ご意見・ご要望", "その他"];
 const CHANGELOG = [
+  { version: "v.23.2", date: "2026-12-12", items: [
+    "人数設定に「早番の連続をなるべく避ける」を追加しました。オンにすると、同じ人の早番が2日続かないように担当を入れ替えます（日勤0の体制にも対応）。",
+    "人数設定に「足りない日は早日・日遅で補う」を追加しました。早日・日遅のない施設はオフにすると、自動作成では早番・遅番・日勤だけで組みます。"
+  ] },
   { version: "v.23.1", date: "2026-11-27", items: [
     "入力した職員名やシフトがインターネットに送られないことを、ブラウザでも確実に守る設定（外部との通信を止める設定）を入れました。アプリの使い方は変わりません。"
   ] },
@@ -386,6 +390,8 @@ function App() {
   const [eveningOverEarly, setEveningOverEarly] = useState(() => {
     return localStorage.getItem("evening_over_early_v1") === "1";
   });
+  const [avoidConsecEarly, setAvoidConsecEarly] = useState(() => localStorage.getItem("avoid_consec_early_v1") === "1");
+  const [useExtShifts, setUseExtShifts] = useState(() => localStorage.getItem("use_ext_shifts_v1") !== "0");
   const [qualificationOptions, setQualificationOptions] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem("qualification_options_v1") || "null");
@@ -538,6 +544,18 @@ function App() {
     localStorage.setItem("evening_over_early_v1", eveningOverEarly ? "1" : "0");
   }, [eveningOverEarly]);
   useEffect(() => {
+    try {
+      localStorage.setItem("avoid_consec_early_v1", avoidConsecEarly ? "1" : "0");
+    } catch (e) {
+    }
+  }, [avoidConsecEarly]);
+  useEffect(() => {
+    try {
+      localStorage.setItem("use_ext_shifts_v1", useExtShifts ? "1" : "0");
+    } catch (e) {
+    }
+  }, [useExtShifts]);
+  useEffect(() => {
     localStorage.setItem("qualification_options_v1", JSON.stringify(qualificationOptions));
   }, [qualificationOptions]);
   useEffect(() => {
@@ -589,13 +607,13 @@ function App() {
   useEffect(() => {
     unitSettingsRef.current = {
       ...unitSettingsRef.current,
-      [activeUnit]: { dayTargets, morningTargets, earlyTargets, eveningTarget, eveningOverEarly, nightRequiredQuals, nightShiftCount }
+      [activeUnit]: { dayTargets, morningTargets, earlyTargets, eveningTarget, eveningOverEarly, nightRequiredQuals, nightShiftCount, avoidConsecEarly, useExtShifts }
     };
     try {
       localStorage.setItem("unit_settings_v1", JSON.stringify(unitSettingsRef.current));
     } catch (e) {
     }
-  }, [activeUnit, dayTargets, morningTargets, earlyTargets, eveningTarget, eveningOverEarly, nightRequiredQuals, nightShiftCount]);
+  }, [activeUnit, dayTargets, morningTargets, earlyTargets, eveningTarget, eveningOverEarly, nightRequiredQuals, nightShiftCount, avoidConsecEarly, useExtShifts]);
   const activeNightQuals = nightRequiredQuals.filter((q) => qualificationOptions.includes(q));
   const isNightQualStaff = (st) => !!st && activeNightQuals.includes(st.qualification);
   const nightHasQual = (day, sched) => activeNightQuals.length === 0 || staffData.some((st) => {
@@ -838,6 +856,8 @@ function App() {
     if (Array.isArray(us.earlyTargets) && us.earlyTargets.length === 7) setEarlyTargets(us.earlyTargets);
     if (typeof us.eveningTarget === "number") setEveningTarget(us.eveningTarget);
     if (typeof us.eveningOverEarly === "boolean") setEveningOverEarly(us.eveningOverEarly);
+    if (typeof us.avoidConsecEarly === "boolean") setAvoidConsecEarly(us.avoidConsecEarly);
+    if (typeof us.useExtShifts === "boolean") setUseExtShifts(us.useExtShifts);
     if (Array.isArray(us.nightRequiredQuals)) setNightRequiredQuals(us.nightRequiredQuals);
     if (typeof us.nightShiftCount === "number") setNightShiftCount(us.nightShiftCount);
   };
@@ -1181,7 +1201,7 @@ function App() {
       activeUnit,
       unitSettings: {
         ...unitSettingsRef.current,
-        [activeUnit]: { dayTargets, morningTargets, earlyTargets, eveningTarget, eveningOverEarly, nightRequiredQuals, nightShiftCount }
+        [activeUnit]: { dayTargets, morningTargets, earlyTargets, eveningTarget, eveningOverEarly, nightRequiredQuals, nightShiftCount, avoidConsecEarly, useExtShifts }
       },
       // 人数設定
       dayTargets,
@@ -1189,6 +1209,8 @@ function App() {
       earlyTargets,
       eveningTarget,
       eveningOverEarly,
+      avoidConsecEarly,
+      useExtShifts,
       qualificationOptions,
       nightRequiredQuals,
       nightShiftCount,
@@ -1304,6 +1326,14 @@ function App() {
         }
         if (typeof parsed.eveningOverEarly === "boolean") {
           setEveningOverEarly(parsed.eveningOverEarly);
+          countApplied = true;
+        }
+        if (typeof parsed.avoidConsecEarly === "boolean") {
+          setAvoidConsecEarly(parsed.avoidConsecEarly);
+          countApplied = true;
+        }
+        if (typeof parsed.useExtShifts === "boolean") {
+          setUseExtShifts(parsed.useExtShifts);
           countApplied = true;
         }
         if (Array.isArray(parsed.nightRequiredQuals)) {
@@ -3682,6 +3712,7 @@ function App() {
     const E = (d) => getEarlyTargetForDay(calendar[d - 1].day);
     const V = eveningTarget;
     const dayCost = (d, e, v, dn) => Math.max(0, E(d) - e) * 100 + Math.max(0, e - E(d)) * 10 + Math.max(0, V - v) * 100 + Math.max(0, v - V) * 10 + dn * 1e3;
+    const CONSEC_EARLY_COST = avoidConsecEarly ? 30 : 0;
     const othersCount = (exceptId) => {
       const c = {};
       for (let d = 1; d <= daysInMonth; d++) {
@@ -3706,6 +3737,9 @@ function App() {
         if (!zero[d - 1]) continue;
         const x = row[d];
         total += dayCost(d, oc[d].e + (isEarly(x) ? w : 0), oc[d].v + (isEve(x) ? w : 0), oc[d].dn + (x === N.DAY ? 1 : 0));
+      }
+      if (CONSEC_EARLY_COST) {
+        for (let d = 2; d <= daysInMonth; d++) if (isEarly(row[d - 1]) && isEarly(row[d])) total += CONSEC_EARLY_COST;
       }
       return total;
     };
@@ -3758,14 +3792,14 @@ function App() {
             if (!x.free) {
               if (!restOk(prev, x.cur)) return;
               lab[i] = x.cur;
-              rec(i + 1, x.cur, cost);
+              rec(i + 1, x.cur, cost + (isEarly(prev) && isEarly(x.cur) ? CONSEC_EARLY_COST : 0));
               return;
             }
             for (const o of [N.EARLY, N.LATE, N.DAY]) {
               if (o !== x.cur && isNg(st.id, x.k, o)) continue;
               if (!restOk(prev, o)) continue;
               lab[i] = o;
-              rec(i + 1, o, cost + cw(x.k, o));
+              rec(i + 1, o, cost + cw(x.k, o) + (isEarly(prev) && isEarly(o) ? CONSEC_EARLY_COST : 0));
             }
             lab[i] = x.cur;
           };
@@ -3820,16 +3854,22 @@ function App() {
         if (workers(d) > E(d) + V) rich.push(d);
         if (e < E(d) || v < V) poor.push(d);
       }
-      if (rich.length > 0 && poor.length > 0) {
+      const zeroDays = calendar.filter((c) => zero[c.date - 1]).map((c) => c.date);
+      const hasPair = (row) => {
+        for (let d = 2; d <= daysInMonth; d++) if (isEarly(row[d - 1]) && isEarly(row[d])) return true;
+        return false;
+      };
+      if (rich.length > 0 && (poor.length > 0 || avoidConsecEarly)) {
         eligible.forEach((st) => {
           const lim = getMaxRun(st);
           const oc = othersCount(st.id);
           const row0 = sched[st.id];
           const cur = costRow(st, row0, oc);
+          const targets = avoidConsecEarly && hasPair(row0) ? zeroDays : poor;
           let best = null;
           rich.forEach((r) => {
             if (!DT.includes(row0[r]) || isCellLocked(st.id, r, sched) || isNg(st.id, r, N.OFF)) return;
-            poor.forEach((pd) => {
+            targets.forEach((pd) => {
               if (pd === r || row0[pd] !== N.OFF || isCellLocked(st.id, pd, sched)) return;
               const pv = pd - 1 >= 1 ? row0[pd - 1] : getShiftSafe(st.id, pd - 1, sched);
               if (pv === N.NIGHT_END || pv === N.NIGHT) return;
@@ -3848,6 +3888,70 @@ function App() {
         });
       }
       if (!improved) break;
+    }
+    if (avoidConsecEarly) {
+      const pairsOf = (row) => {
+        let n = 0;
+        for (let d = 2; d <= daysInMonth; d++) if (isEarly(row[d - 1]) && isEarly(row[d])) n++;
+        return n;
+      };
+      const rowValid = (st, row, from, to) => {
+        for (let k = Math.max(1, from); k <= Math.min(daysInMonth, to + 1); k++) {
+          const pv = k - 1 >= 1 ? row[k - 1] : getShiftSafe(st.id, k - 1, sched);
+          if (!restOk(pv, row[k])) return false;
+        }
+        return true;
+      };
+      for (let pass = 0; pass < 5; pass++) {
+        let imp = false;
+        eligible.forEach((a) => {
+          for (let d = 1; d <= daysInMonth; d++) {
+            const ra = sched[a.id];
+            if (!zero[d - 1] || !isEarly(ra[d])) continue;
+            if (!(d > 1 && isEarly(ra[d - 1])) && !(d < daysInMonth && isEarly(ra[d + 1]))) continue;
+            let done = false;
+            for (const b of eligible) {
+              if (done) break;
+              if (b.id === a.id || headWeight(b) !== headWeight(a)) continue;
+              const rb = sched[b.id];
+              for (let len = 1; len <= 3 && !done; len++) {
+                for (let s = d - len + 1; s <= d && !done; s++) {
+                  const t = s + len - 1;
+                  if (s < 1 || t > daysInMonth) continue;
+                  let ok = true, differs = false;
+                  for (let k = s; k <= t; k++) {
+                    const x = ra[k], y = rb[k];
+                    if (!zero[k - 1] || !DT.includes(x) || !DT.includes(y) || x === N.DAY || y === N.DAY) {
+                      ok = false;
+                      break;
+                    }
+                    if (x !== y) {
+                      if (isCellLocked(a.id, k, sched) || isCellLocked(b.id, k, sched) || isNg(a.id, k, y) || isNg(b.id, k, x)) {
+                        ok = false;
+                        break;
+                      }
+                      differs = true;
+                    }
+                  }
+                  if (!ok || !differs) continue;
+                  const nA = { ...ra }, nB = { ...rb };
+                  for (let k = s; k <= t; k++) {
+                    nA[k] = rb[k];
+                    nB[k] = ra[k];
+                  }
+                  if (!rowValid(a, nA, s, t) || !rowValid(b, nB, s, t)) continue;
+                  if (pairsOf(nA) + pairsOf(nB) >= pairsOf(ra) + pairsOf(rb)) continue;
+                  sched[a.id] = nA;
+                  sched[b.id] = nB;
+                  imp = true;
+                  done = true;
+                }
+              }
+            }
+          }
+        });
+        if (!imp) break;
+      }
     }
     let changed = 0, extra = 0, dayLeft = 0, short = 0;
     staffData.forEach((st) => {
@@ -3934,6 +4038,10 @@ function App() {
       if (isLateType(p1)) pen += 5;
       if (isEarlyType(p2)) pen += 1;
       if (isLateType(n1)) pen += 1;
+      if (avoidConsecEarly) {
+        if (isEarlyType(p1)) pen += 6;
+        if (isEarlyType(n1)) pen += 6;
+      }
       return pen;
     };
     const consecPenaltyLate = (sid, d) => {
@@ -3989,7 +4097,7 @@ function App() {
         const st = staffData.find((x) => x.id === sid);
         dayWeightedD += headWeight(st);
       });
-      const maxLateToday = Math.max(0, Math.floor(dayWeightedD + fixedMorningD - morningReqD));
+      const maxLateToday = Math.max(0, Math.floor(dayWeightedD + fixedMorningD - (useExtShifts ? morningReqD : morningReqD - 1)));
       let lateCountToday = 0;
       let eveningCoverage = 0;
       staffData.forEach((s) => {
@@ -4082,7 +4190,7 @@ function App() {
         }
         lateCandidates = lateCandidates.filter((id) => id !== sid);
       }
-      if (eveningCoverage < eveningReq) {
+      if (useExtShifts && eveningCoverage < eveningReq) {
         const dlCands = dayStaffIds.filter((sid) => {
           const st = staffData.find((s) => s.id === sid);
           if (!st || st.group === "C") return false;
@@ -4123,6 +4231,7 @@ function App() {
         });
         if (cover >= eveningTarget) continue;
         const canExtend = (sid, from) => {
+          if (!useExtShifts) return false;
           const st = staffData.find((x) => x.id === sid);
           if (!st || st.group === "C") return false;
           if (newSchedule[sid][d] !== from) return false;
@@ -4202,12 +4311,61 @@ function App() {
         }
       }
     }
+    if (avoidConsecEarly) {
+      const isE = (v) => v === SHIFT_TYPES.EARLY || v === SHIFT_TYPES.EARLY_DAY;
+      const offLike = (v) => [SHIFT_TYPES.OFF, SHIFT_TYPES.PAID, SHIFT_TYPES.REFRESH, SHIFT_TYPES.NONE].includes(v);
+      const getV = (sid, d) => d < 1 ? getShiftSafe(sid, d, newSchedule) : d > daysInMonth ? SHIFT_TYPES.OFF : newSchedule[sid][d];
+      for (let pass = 0; pass < 3; pass++) {
+        let changed = false;
+        for (let d = daysInMonth; d >= 2; d--) {
+          staffData.forEach((a) => {
+            if (a._guest) return;
+            if (newSchedule[a.id][d] !== SHIFT_TYPES.EARLY || !isE(newSchedule[a.id][d - 1])) return;
+            if (isCellLocked(a.id, d, newSchedule) || isNg(a.id, d, SHIFT_TYPES.DAY)) return;
+            if (!restOk(SHIFT_TYPES.DAY, getV(a.id, d + 1))) return;
+            let best = null;
+            staffData.forEach((x) => {
+              if (x.id === a.id || x._guest || x.group === "C") return;
+              if (newSchedule[x.id][d] !== SHIFT_TYPES.DAY || isCellLocked(x.id, d, newSchedule) || isNg(x.id, d, SHIFT_TYPES.EARLY)) return;
+              const pv = getV(x.id, d - 1), nx = getV(x.id, d + 1);
+              if (!offLike(pv) || isE(nx) || !restOk(pv, SHIFT_TYPES.EARLY)) return;
+              const cnt = calendar.reduce((acc, c) => acc + (isE(newSchedule[x.id][c.date]) ? 1 : 0), 0);
+              if (!best || cnt < best.cnt) best = { x, cnt };
+            });
+            if (!best) return;
+            newSchedule[a.id][d] = SHIFT_TYPES.DAY;
+            newSchedule[best.x.id][d] = SHIFT_TYPES.EARLY;
+            changed = true;
+          });
+        }
+        if (!changed) break;
+      }
+    }
     const zr = finishZeroDayShifts(newSchedule);
     let zeroNote = "";
     if (zr) {
       if (zr.dayLeft > 0) zeroNote += `日勤0の日のうち${zr.dayLeft}日は、休息時間の都合で日勤が残りました（手で調整してください）。`;
       if (zr.short > 0) zeroNote += `早番または夕方が足りない日が${zr.short}日あります。`;
       if (zr.extra > 0) zeroNote += `人数に余裕がある${zr.extra}日は、早番か遅番が2人になっています（公休数を増やすと1人ずつに近づきます）。`;
+    }
+    if (avoidConsecEarly) {
+      let pairs = 0;
+      staffData.forEach((st) => {
+        if (st._guest) return;
+        for (let d = 2; d <= daysInMonth; d++) {
+          const a = newSchedule[st.id][d - 1], b = newSchedule[st.id][d];
+          if ((a === SHIFT_TYPES.EARLY || a === SHIFT_TYPES.EARLY_DAY) && (b === SHIFT_TYPES.EARLY || b === SHIFT_TYPES.EARLY_DAY)) pairs++;
+        }
+      });
+      if (pairs > 0) zeroNote += `早番が2日続いたところが${pairs}か所残っています（人数や休息時間の都合で入れ替えられませんでした）。`;
+    }
+    if (!useExtShifts) {
+      let eveShort = 0;
+      for (let d = 1; d <= daysInMonth; d++) {
+        const ev = staffData.reduce((acc, st) => acc + ([SHIFT_TYPES.LATE, SHIFT_TYPES.DAY_LATE].includes(newSchedule[st.id][d]) ? headWeight(st) : 0), 0);
+        if (ev < eveningTarget) eveShort++;
+      }
+      if (eveShort > 0) zeroNote += `夕方（遅番）が足りない日が${eveShort}日あります（「早日・日遅で補う」はオフです）。`;
     }
     setSchedule(newSchedule);
     setScheduleStep(step);
@@ -4226,7 +4384,7 @@ function App() {
     const isOffLike = (v) => [N.OFF, N.PAID, N.REFRESH].includes(v);
     const cfgOf = (uid) => {
       const cur = uid === activeUnit;
-      const us = cur ? { dayTargets, morningTargets, earlyTargets, eveningTarget, nightShiftCount, nightRequiredQuals } : unitSettingsRef.current[uid] || {};
+      const us = cur ? { dayTargets, morningTargets, earlyTargets, eveningTarget, nightShiftCount, nightRequiredQuals, useExtShifts } : unitSettingsRef.current[uid] || {};
       const um = cur ? { specificDayTargets, specificMorningTargets, nightShiftCount } : unitMonthRef.current[uid] || {};
       const dt = Array.isArray(us.dayTargets) && us.dayTargets.length === 7 ? us.dayTargets : DEFAULT_DAY_TARGETS;
       const mt = Array.isArray(us.morningTargets) && us.morningTargets.length === 7 ? us.morningTargets : DEFAULT_MORNING_TARGETS;
@@ -4239,6 +4397,8 @@ function App() {
           return dayT(d, dow) === 0 ? Math.min(base, earlyT(dow)) : base;
         },
         early: earlyT,
+        ext: us.useExtShifts !== false,
+        // 早日・日遅で補ってよいか
         evening: typeof us.eveningTarget === "number" ? us.eveningTarget : DEFAULT_EVENING_TARGET,
         night: typeof um.nightShiftCount === "number" ? um.nightShiftCount : typeof us.nightShiftCount === "number" ? us.nightShiftCount : 2,
         quals: (us.nightRequiredQuals || []).filter((q) => qualificationOptions.includes(q))
@@ -4441,7 +4601,7 @@ function App() {
         const sc = morningOf(Y, k) - cy.morning(k, dow);
         if (!best || sc > best.sc) best = { helper: h, sc };
       });
-      if (best || !okM(0) || !okE(0) && !okV(0)) return best;
+      if (best || !cx.ext || !okM(0) || !okE(0) && !okV(0)) return best;
       const nv = !okV(0) ? N.DAY_LATE : N.EARLY_DAY;
       let conv = null;
       allStaffData.forEach((o) => {
@@ -4628,7 +4788,7 @@ function App() {
               if ((v === N.EARLY || v === N.EARLY_DAY) && earlyOf(Y, d) - w < cy.early(dow)) return;
               if (EVENING_PRESENT_SHIFTS.includes(v) && eveningOf(Y, d) - w < cy.evening) return;
               const opts = [v];
-              if (v === N.DAY && st.group !== "C" && !fixedAt(st.id, d)) {
+              if (cx.ext && v === N.DAY && st.group !== "C" && !fixedAt(st.id, d)) {
                 const pv = getAt(st.id, S[st.id] || {}, d - 1), nx = d + 1 <= daysInMonth ? S[st.id][d + 1] : N.NONE;
                 [[needV, N.DAY_LATE], [needE, N.EARLY_DAY]].forEach(([need, nv]) => {
                   if (need && restOk(pv, nv) && restOk(nv, nx) && !isNg(st.id, d, nv)) opts.push(nv);
@@ -4660,6 +4820,7 @@ function App() {
     unitIds.forEach((X) => {
       if (!ready[X]) return;
       const cx = cfg[X];
+      if (!cx.ext) return;
       for (let d = 1; d <= daysInMonth; d++) {
         const dow = calendar[d - 1].day;
         [[() => eveningOf(X, d) < cx.evening, N.DAY_LATE], [() => earlyOf(X, d) < cx.early(dow), N.EARLY_DAY]].forEach(([isShort, nv]) => {
@@ -4998,6 +5159,8 @@ function App() {
     setMorningTargets([...DEFAULT_MORNING_TARGETS]);
     setEarlyTargets([...DEFAULT_EARLY_TARGETS]);
     setEveningTarget(DEFAULT_EVENING_TARGET);
+    setAvoidConsecEarly(false);
+    setUseExtShifts(true);
     setNightShiftCount(2);
     setRequiredOffDays(calcDefaultOffDays(year, month));
     setFullSchedule(nextSchedule);
@@ -5852,7 +6015,7 @@ function App() {
       min: "0",
       max: "20"
     }
-  )))), /* @__PURE__ */ React.createElement("h4", { className: "font-bold text-sm text-yellow-700 mb-1 border-b pb-1" }, "🌅 各曜日の早番必要数（早朝7:30から）"), /* @__PURE__ */ React.createElement("p", { className: "text-[10px] text-gray-500 mb-2" }, "機械浴の月木などは厚めに。人手が足りない日は自動で日遅（夕方まで延長）も使います。"), /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-7 gap-1 sm:gap-2 mb-4" }, WEEKDAYS.map((w, i) => /* @__PURE__ */ React.createElement("div", { key: i, className: "flex flex-col items-center" }, /* @__PURE__ */ React.createElement("span", { className: "text-xs sm:text-sm text-gray-600 mb-1" }, w), /* @__PURE__ */ React.createElement(
+  )))), /* @__PURE__ */ React.createElement("h4", { className: "font-bold text-sm text-yellow-700 mb-1 border-b pb-1" }, "🌅 各曜日の早番必要数（早朝7:30から）"), /* @__PURE__ */ React.createElement("p", { className: "text-[10px] text-gray-500 mb-2" }, "機械浴の月木などは厚めに。", useExtShifts ? "人手が足りない日は自動で日遅（夕方まで延長）も使います。" : ""), /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-7 gap-1 sm:gap-2 mb-4" }, WEEKDAYS.map((w, i) => /* @__PURE__ */ React.createElement("div", { key: i, className: "flex flex-col items-center" }, /* @__PURE__ */ React.createElement("span", { className: "text-xs sm:text-sm text-gray-600 mb-1" }, w), /* @__PURE__ */ React.createElement(
     "input",
     {
       type: "number",
@@ -5867,7 +6030,15 @@ function App() {
       min: "0",
       max: "20"
     }
-  )))), /* @__PURE__ */ React.createElement("h4", { className: "font-bold text-sm text-purple-700 mb-1 border-b pb-1" }, "🌆 夕方必要数（〜19:00・遅番/日遅）"), /* @__PURE__ */ React.createElement("div", { className: "flex items-center gap-2 mb-4" }, /* @__PURE__ */ React.createElement(
+  )))), /* @__PURE__ */ React.createElement("label", { className: "flex items-start gap-2 mb-4 -mt-2 text-xs text-gray-700 cursor-pointer" }, /* @__PURE__ */ React.createElement(
+    "input",
+    {
+      type: "checkbox",
+      className: "w-4 h-4 accent-yellow-600 cursor-pointer mt-0.5",
+      checked: avoidConsecEarly,
+      onChange: (e) => setAvoidConsecEarly(e.target.checked)
+    }
+  ), /* @__PURE__ */ React.createElement("span", null, /* @__PURE__ */ React.createElement("b", null, "早番の連続をなるべく避ける"), /* @__PURE__ */ React.createElement("br", null), /* @__PURE__ */ React.createElement("span", { className: "text-gray-500" }, "同じ人の早番が2日続かないように、早番の担当を入れ替えます（日勤0の日は、公休の日を同じ月の中で動かすこともあります。希望休は動かしません）。休息時間や人数の都合で避けられないところは残ります。"))), /* @__PURE__ */ React.createElement("h4", { className: "font-bold text-sm text-purple-700 mb-1 border-b pb-1" }, "🌆 夕方必要数（〜19:00・遅番/日遅）"), /* @__PURE__ */ React.createElement("div", { className: "flex items-center gap-2 mb-4" }, /* @__PURE__ */ React.createElement(
     "input",
     {
       type: "number",
@@ -5877,12 +6048,21 @@ function App() {
       min: "0",
       max: "10"
     }
-  ), /* @__PURE__ */ React.createElement("span", { className: "text-sm text-gray-600" }, "名（各日、遅番または日遅で19:00まで確保）")), /* @__PURE__ */ React.createElement("label", { className: "flex items-start gap-2 mb-4 text-xs text-gray-700 cursor-pointer" }, /* @__PURE__ */ React.createElement(
+  ), /* @__PURE__ */ React.createElement("span", { className: "text-sm text-gray-600" }, "名（各日、遅番または日遅で19:00まで確保）")), /* @__PURE__ */ React.createElement("label", { className: "flex items-start gap-2 mb-3 text-xs text-gray-700 cursor-pointer" }, /* @__PURE__ */ React.createElement(
     "input",
     {
       type: "checkbox",
       className: "w-4 h-4 accent-purple-600 cursor-pointer mt-0.5",
-      checked: eveningOverEarly,
+      checked: useExtShifts,
+      onChange: (e) => setUseExtShifts(e.target.checked)
+    }
+  ), /* @__PURE__ */ React.createElement("span", null, /* @__PURE__ */ React.createElement("b", null, "足りない日は早日・日遅で補う"), /* @__PURE__ */ React.createElement("br", null), /* @__PURE__ */ React.createElement("span", { className: "text-gray-500" }, "早番・夕方が足りない日に、日勤を早日（", shiftTimes.EARLY.start, "〜", shiftTimes.DAY.end, "）や日遅（", shiftTimes.DAY.start, "〜", shiftTimes.LATE.end, "）に延長して補います。 早日・日遅のない施設はオフにしてください。オフにすると、自動作成では早番・遅番・日勤だけで組みます（手で入れることはできます）。 夕方は遅番だけで確保するため、人が少ない日は夕方や朝ピークが足りなくなることがあります。"))), /* @__PURE__ */ React.createElement("label", { className: `flex items-start gap-2 mb-4 text-xs text-gray-700 ${useExtShifts ? "cursor-pointer" : "opacity-40"}` }, /* @__PURE__ */ React.createElement(
+    "input",
+    {
+      type: "checkbox",
+      className: "w-4 h-4 accent-purple-600 cursor-pointer mt-0.5",
+      checked: eveningOverEarly && useExtShifts,
+      disabled: !useExtShifts,
       onChange: (e) => setEveningOverEarly(e.target.checked)
     }
   ), /* @__PURE__ */ React.createElement("span", null, /* @__PURE__ */ React.createElement("b", null, "夕方を早番より優先する"), /* @__PURE__ */ React.createElement("br", null), /* @__PURE__ */ React.createElement("span", { className: "text-gray-500" }, "その日に夕方へ出せるのが早番の1名しかいない場合、その人を日遅に回して夕方を確保します。 かわりにその日の早番はゼロになります。OFF のときは早番を残し、夕方を空けます。"))), /* @__PURE__ */ React.createElement("h4", { className: "font-bold text-sm text-gray-700 mb-1 border-b pb-1" }, "各曜日の日勤必要数（目安・均し用）"), /* @__PURE__ */ React.createElement("p", { className: "text-[10px] text-gray-500 mb-2" }, /* @__PURE__ */ React.createElement("b", null, "0"), "にした曜日は日勤を置かず、早番と遅番（夕方）だけで組みます（グループホームなどの「早番1・遅番1」の体制）。その曜日の朝ピーク必要数は、早番必要数として扱います。"), /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-7 gap-1 sm:gap-2 mb-4" }, WEEKDAYS.map((w, i) => /* @__PURE__ */ React.createElement("div", { key: i, className: "flex flex-col items-center" }, /* @__PURE__ */ React.createElement("span", { className: "text-xs sm:text-sm text-gray-600 mb-1" }, w), /* @__PURE__ */ React.createElement(
