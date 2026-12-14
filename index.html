@@ -13,7 +13,7 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-h4A4GxYsJyQpdwcWvT0yePhmZZnv0DdoVjRq2vUKDhY=' https://cdn.tailwindcss.com https://unpkg.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-nhiGxtwrVewwYI1LR7QHjsviZLIp+aCvZmiv5pevbp4=' https://cdn.tailwindcss.com https://unpkg.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>シフト作成アプリ</title>
@@ -149,6 +149,9 @@ const DEFAULT_QUALIFICATIONS = ["介護福祉士", "実務者研修", "初任者
 const CONTACT_EMAIL = "kaigo.app.lab@gmail.com";
 const CONTACT_TYPES = ["ご質問", "不具合の報告", "ご意見・ご要望", "その他"];
 const CHANGELOG = [
+  { version: "v.24.1", date: "2026-12-15", items: [
+    "【ベータ版】「🚑 急な欠勤」で夜勤を代わってもらう案のとき、明けの翌日を休みにするため、代わりの人の公休が規定の数より多くなることがありました。公休の日を1日出勤にする「公休の数を合わせるための出勤」を案に入れ、公休が規定の数になるようにしました。出勤できる日が見つからないときは「公休が多くなる」と表示します。"
+  ] },
   { version: "v.24", date: "2026-12-14", items: [
     "【ベータ版】急に欠勤が出たときの「🚑 急な欠勤」を追加しました（試験中の機能です。案は参考としてお使いください）。勤務が入っているマスを押し、「欠勤にして代わりを探す」を押すと、その日を「欠」（欠勤）にして、足りなくなる勤務を誰に頼めばよいかの案を、頼む人数が少ない順に出します（3人まで・5案まで）。",
     "まず「勤務の延長で回す案」（日勤→早日・日遅など、勤務日は変えない案）を出し、次に「勤務変更の案」を出します。公休の日に出てもらう案では、同じ月の中に振替の休みも作ります。振替の日が見つからないときは「振替の休みなし」と表示します。",
@@ -4607,6 +4610,38 @@ function App() {
       }
       return picks;
     };
+    const offCountOf = (row) => calendar.reduce((a, c) => a + (row[c.date] === N.OFF ? 1 : 0), 0);
+    const offBal = (st, row, S) => offCountOf(row) - getTargetOffDays(st, { ...S, [st.id]: row });
+    const baseBalMemo = {};
+    const baseBal = (st) => {
+      if (baseBalMemo[st.id] === void 0) baseBalMemo[st.id] = offBal(st, S1[st.id] || {}, S1);
+      return baseBalMemo[st.id];
+    };
+    const pickWorkDays = (st, S, H, row, avoid, count) => {
+      var _a2;
+      if (count <= 0) return [];
+      const Y = unitOfStaff(st);
+      const cands = [];
+      for (let k = d0; k <= daysInMonth; k++) {
+        if (avoid.has(k) || row[k] !== N.OFF || movable(st.id, k, S) !== "off" || wishOff(st.id, k)) continue;
+        const lackOf = (m) => targetOf(Y, k, m) - metric(S, H, Y, k, m);
+        const le = lackOf("early"), lv = lackOf("evening"), lm = lackOf("morning");
+        const order = st.group === "C" ? [N.DAY] : [...lv > 1e-9 ? [N.LATE] : [], ...le > 1e-9 ? [N.EARLY] : [], N.DAY, N.EARLY, N.LATE];
+        const sc = (le > 1e-9 ? 3 : 0) + (lv > 1e-9 ? 3 : 0) + (lm > 1e-9 ? 2 : 0) - (((_a2 = lockedCells[st.id]) == null ? void 0 : _a2[k]) ? 2 : 0);
+        cands.push({ k, order: [...new Set(order)], sc, surplus: -lm });
+      }
+      cands.sort((a, b) => b.sc - a.sc || a.surplus - b.surplus || a.k - b.k);
+      const picks = [];
+      let cur = { ...row };
+      for (const c of cands) {
+        if (picks.length >= count) break;
+        const t = c.order.find((t2) => !isNg(st.id, c.k, t2) && rowOk(st, { ...cur, [c.k]: t2 }, cur, [c.k]));
+        if (!t) continue;
+        cur = { ...cur, [c.k]: t };
+        picks.push([c.k, t]);
+      }
+      return picks;
+    };
     const nightCount = (id, S) => calendar.reduce((a, c) => {
       var _a2;
       return a + (((_a2 = S[id]) == null ? void 0 : _a2[c.date]) === N.NIGHT ? 1 : 0);
@@ -4638,8 +4673,8 @@ function App() {
           const [S2, H2] = applyMod(S, H, mod);
           if (metric(S2, H2, X, d, m) <= now + 1e-9) return;
           const days = [.../* @__PURE__ */ new Set([...changes.map((c) => c[0]), ...helps.map((h) => h[0])])];
-          const cost = (tags.wish ? 1e3 : 0) + (tags.noFuri ? 500 : 0) + (plan.persons.has(st.id) ? 0 : 20) + changes.length * 3 + helps.length * 2 + (tags.lockedWork ? 5 : 0) - (tags.ext ? 1 : 0);
-          out.push({ ...mod, S2, H2, days, cost });
+          const cost = (tags.wish ? 1e3 : 0) + (tags.noFuri || tags.extraOff ? 500 : 0) + (plan.persons.has(st.id) ? 0 : 20) + changes.length * 3 + helps.length * 2 + (tags.lockedWork ? 5 : 0) - (tags.ext ? 1 : 0);
+          out.push({ ...mod, S2, H2, days, cost, adjust: tags.adjust || [] });
         };
         if (m === "night" || m === "qual") {
           if (!["A", "D"].includes(st.group)) return;
@@ -4654,21 +4689,16 @@ function App() {
           });
           if (mates.some((o) => (o.forbiddenPairs || []).includes(st.id) || (st.forbiddenPairs || []).includes(o.id))) return;
           const changes = [[d, N.NIGHT]];
-          let lost = row[d] === N.OFF ? 1 : 0, gained = 0;
           let wish = row[d] === N.OFF && wishOff(st.id, d);
           if (d + 1 <= daysInMonth) {
             changes.push([d + 1, N.NIGHT_END]);
-            if (row[d + 1] === N.OFF) {
-              lost++;
-              if (wishOff(st.id, d + 1)) wish = true;
-            }
+            if (row[d + 1] === N.OFF && wishOff(st.id, d + 1)) wish = true;
           }
           if (d + 2 <= daysInMonth) {
             const v2 = row[d + 2] || N.NONE;
             if (DT.includes(v2)) {
               if (movable(st.id, d + 2, S) !== "work" || isNg(st.id, d + 2, N.OFF)) return;
               changes.push([d + 2, N.OFF]);
-              gained++;
             } else if (![N.OFF, N.PAID, N.REFRESH, N.ABSENT, N.NONE].includes(v2)) return;
           }
           const helps = [...helpTo];
@@ -4676,19 +4706,28 @@ function App() {
             var _a3;
             if ((_a3 = H[st.id]) == null ? void 0 : _a3[k]) helps.push([k, null]);
           });
-          const need = lost - gained;
           const nrow = { ...row };
           changes.forEach(([k, v2]) => {
             nrow[k] = v2;
           });
-          if (need > 0) {
-            const ks = pickFurikae(st, S, H, nrow, /* @__PURE__ */ new Set([d, d + 1, d + 2]), need);
+          const diff = offBal(st, nrow, S) - baseBal(st);
+          const avoid = /* @__PURE__ */ new Set([d, d + 1, d + 2]);
+          if (diff < 0) {
+            const ks = pickFurikae(st, S, H, nrow, avoid, -diff);
             ks.forEach((k) => {
               var _a3;
               changes.push([k, N.OFF]);
               if ((_a3 = H[st.id]) == null ? void 0 : _a3[k]) helps.push([k, null]);
             });
-            push(changes, helps, { wish, noFuri: need > ks.length });
+            push(changes, helps, { wish, noFuri: -diff > ks.length });
+          } else if (diff > 0) {
+            const ws = pickWorkDays(st, S, H, nrow, avoid, diff);
+            ws.forEach(([k, t]) => {
+              var _a3;
+              changes.push([k, t]);
+              if ((_a3 = H[st.id]) == null ? void 0 : _a3[k]) helps.push([k, null]);
+            });
+            push(changes, helps, { wish, extraOff: diff > ws.length, adjust: ws.map((w) => w[0]) });
           } else push(changes, helps, { wish });
           return;
         }
@@ -4738,19 +4777,17 @@ function App() {
         var _a2, _b, _c, _d, _e;
         const st = allStaffData.find((x) => x.id === pid);
         const items = [];
-        let offDiff = 0;
         for (let k = 1; k <= daysInMonth; k++) {
           const a = ((_a2 = S1[pid]) == null ? void 0 : _a2[k]) || N.NONE, b = ((_b = S[pid]) == null ? void 0 : _b[k]) || N.NONE;
           const ha = ((_c = H1[pid]) == null ? void 0 : _c[k]) || "", hb = ((_d = H[pid]) == null ? void 0 : _d[k]) || "";
           if (a === b && ha === hb) continue;
-          if (a === N.OFF) offDiff--;
-          if (b === N.OFF) offDiff++;
           if (a === N.OFF && b !== N.OFF && wishOff(pid, k)) wish = true;
           if (((_e = lockedCells[pid]) == null ? void 0 : _e[k]) && (DT.includes(a) || a === N.OFF)) lockedWork++;
           if (hb) cross++;
-          items.push({ d: k, from: a, to: b, unit: hb, unitChanged: ha !== hb });
+          items.push({ d: k, from: a, to: b, unit: hb, unitChanged: ha !== hb, furiWork: plan.adjust.has(pid + ":" + k) });
         }
         if (items.length === 0) return;
+        const offDiff = offBal(st, S[pid] || {}, S) - baseBal(st);
         if (offDiff < 0) noFuri += -offDiff;
         if (offDiff > 0) extraOff += offDiff;
         people.push({ id: pid, name: st.name, items });
@@ -4787,23 +4824,25 @@ function App() {
         persons.add(o.pid);
         const touched = new Set(plan.touched);
         o.days.forEach((k) => touched.add(k));
-        dfs(o.S2, o.H2, { persons, touched, mods: plan.mods + 1 }, maxP);
+        const adjust = new Set(plan.adjust);
+        o.adjust.forEach((k) => adjust.add(o.pid + ":" + k));
+        dfs(o.S2, o.H2, { persons, touched, adjust, mods: plan.mods + 1 }, maxP);
       }
     };
-    const good = () => [...sols.values()].filter((x) => !x.ext && !x.wish && !x.noFuri).length;
+    const good = () => [...sols.values()].filter((x) => !x.ext && !x.wish && !x.noFuri && !x.extraOff).length;
     for (const [maxP, c] of [[1, 4e3], [2, 12e3], [3, 2e4]]) {
       nodes = 0;
       cap = c;
-      dfs(S1, H1, { persons: /* @__PURE__ */ new Set(), touched: new Set(absDays), mods: 0 }, maxP);
+      dfs(S1, H1, { persons: /* @__PURE__ */ new Set(), touched: new Set(absDays), adjust: /* @__PURE__ */ new Set(), mods: 0 }, maxP);
       if (good() >= 5) break;
     }
     const all = [...sols.values()];
     result.ext = all.filter((x) => x.ext).sort((a, b) => a.persons - b.persons || a.cells - b.cells || a.burden - b.burden).slice(0, 3);
-    const cat = (x) => x.wish ? 2 : x.noFuri ? 1 : 0;
+    const cat = (x) => x.wish ? 2 : x.noFuri || x.extraOff ? 1 : 0;
     const ranked = all.filter((x) => !x.ext).sort((a, b) => cat(a) - cat(b) || a.persons - b.persons || a.cells - b.cells || a.burden - b.burden);
     const seen = /* @__PURE__ */ new Set(), uniq = [];
     for (const x of ranked) {
-      const core = x.people.map((p) => p.id + ":" + p.items.filter((i) => !(i.to === N.OFF && DT.includes(i.from))).map((i) => i.d + i.to + i.unit).join(",")).sort().join("/");
+      const core = x.people.map((p) => p.id + ":" + p.items.filter((i) => !(i.to === N.OFF && DT.includes(i.from)) && !i.furiWork).map((i) => i.d + i.to + i.unit).join(",")).sort().join("/");
       if (seen.has(core)) continue;
       seen.add(core);
       uniq.push(x);
@@ -4869,6 +4908,7 @@ function App() {
     return `${month}月${d}日(${WEEKDAYS[(_b = (_a2 = calendar[d - 1]) == null ? void 0 : _a2.day) != null ? _b : 0]})`;
   };
   const coverItemNote = (p, it) => {
+    if (it.furiWork) return "（公休の数を合わせるための出勤）";
     if (it.to === SHIFT_TYPES.OFF && [SHIFT_TYPES.DAY, SHIFT_TYPES.EARLY, SHIFT_TYPES.EARLY_DAY, SHIFT_TYPES.LATE, SHIFT_TYPES.DAY_LATE].includes(it.from)) {
       const prev = p.items.find((x) => x.d === it.d - 1);
       return prev && prev.to === SHIFT_TYPES.NIGHT_END ? "（明けの翌日の休み）" : "（振替の休み）";
@@ -6448,14 +6488,14 @@ function App() {
     const ac = absenceCase, res = ac.result;
     const st = allStaffData.find((x) => x.id === ac.staffId);
     const close = () => setAbsenceCase(null);
-    const card = (plan, idx, title) => /* @__PURE__ */ React.createElement("div", { key: idx, className: `border rounded-lg p-2.5 mb-2 ${plan.wish ? "border-gray-300 bg-gray-50" : plan.noFuri ? "border-amber-300 bg-amber-50" : "border-blue-200 bg-blue-50"}` }, /* @__PURE__ */ React.createElement("div", { className: "flex flex-wrap items-center gap-1.5 mb-1" }, /* @__PURE__ */ React.createElement("span", { className: "font-bold text-sm text-gray-800" }, title), plan.wish && /* @__PURE__ */ React.createElement("span", { className: "text-[10px] bg-gray-600 text-white px-1.5 py-0.5 rounded" }, "最後の手段"), plan.noFuri > 0 && /* @__PURE__ */ React.createElement("span", { className: "text-[10px] bg-amber-500 text-white px-1.5 py-0.5 rounded" }, "振替の休みなし")), plan.people.map((p) => /* @__PURE__ */ React.createElement("div", { key: p.id, className: "text-xs text-gray-800 mb-1 leading-relaxed" }, /* @__PURE__ */ React.createElement("span", { className: "font-bold" }, p.name), /* @__PURE__ */ React.createElement(
+    const card = (plan, idx, title) => /* @__PURE__ */ React.createElement("div", { key: idx, className: `border rounded-lg p-2.5 mb-2 ${plan.wish ? "border-gray-300 bg-gray-50" : plan.noFuri || plan.extraOff ? "border-amber-300 bg-amber-50" : "border-blue-200 bg-blue-50"}` }, /* @__PURE__ */ React.createElement("div", { className: "flex flex-wrap items-center gap-1.5 mb-1" }, /* @__PURE__ */ React.createElement("span", { className: "font-bold text-sm text-gray-800" }, title), plan.wish && /* @__PURE__ */ React.createElement("span", { className: "text-[10px] bg-gray-600 text-white px-1.5 py-0.5 rounded" }, "最後の手段"), plan.noFuri > 0 && /* @__PURE__ */ React.createElement("span", { className: "text-[10px] bg-amber-500 text-white px-1.5 py-0.5 rounded" }, "振替の休みなし"), plan.extraOff > 0 && /* @__PURE__ */ React.createElement("span", { className: "text-[10px] bg-amber-500 text-white px-1.5 py-0.5 rounded" }, "公休が多くなる")), plan.people.map((p) => /* @__PURE__ */ React.createElement("div", { key: p.id, className: "text-xs text-gray-800 mb-1 leading-relaxed" }, /* @__PURE__ */ React.createElement("span", { className: "font-bold" }, p.name), /* @__PURE__ */ React.createElement(
       "button",
       {
         onClick: () => runAbsenceSearch(ac.staffId, ac.startDay, ac.nDays, [...ac.excluded, p.id]),
         className: "ml-1 text-[10px] text-gray-500 underline hover:text-red-600"
       },
       "この人を除いて探し直す"
-    ), /* @__PURE__ */ React.createElement("div", { className: "pl-2" }, p.items.map((it) => /* @__PURE__ */ React.createElement("div", { key: it.d }, dayLabel(it.d), "　", it.from === it.to ? /* @__PURE__ */ React.createElement("b", null, shiftName(it.from), "のまま") : /* @__PURE__ */ React.createElement(React.Fragment, null, shiftName(it.from), " → ", /* @__PURE__ */ React.createElement("b", null, shiftName(it.to))), /* @__PURE__ */ React.createElement("span", { className: "text-gray-500" }, coverItemNote(p, it))))))), plan.wish && /* @__PURE__ */ React.createElement("p", { className: "text-[10px] text-gray-600 leading-snug" }, "希望休（希望シフトで「×」にした日）に出てもらう案です。最後の手段として、念のため依頼してみる場合に使ってください。"), plan.noFuri > 0 && /* @__PURE__ */ React.createElement("p", { className: "text-[10px] text-amber-800 leading-snug" }, "同じ月の中に振替の休みを作れる日が見つかりませんでした（公休が", plan.noFuri, "日減ります）。"), plan.extraOff > 0 && /* @__PURE__ */ React.createElement("p", { className: "text-[10px] text-gray-600 leading-snug" }, "明けの翌日を休みにするため、公休が", plan.extraOff, "日増えます。"), /* @__PURE__ */ React.createElement("div", { className: "flex gap-2 mt-1.5" }, /* @__PURE__ */ React.createElement("button", { onClick: () => applyAbsencePlan(res, plan), className: "bg-blue-600 text-white px-3 py-1 rounded font-bold text-xs hover:bg-blue-700 shadow-sm" }, "この案を反映"), /* @__PURE__ */ React.createElement("button", { onClick: () => copyText(coverPlanText(res, plan), idx), className: "bg-white border border-gray-300 text-gray-700 px-2 py-1 rounded text-xs hover:bg-gray-100" }, absenceCopied === idx ? "✅ コピーしました" : "📋 連絡用にコピー")));
+    ), /* @__PURE__ */ React.createElement("div", { className: "pl-2" }, p.items.map((it) => /* @__PURE__ */ React.createElement("div", { key: it.d }, dayLabel(it.d), "　", it.from === it.to ? /* @__PURE__ */ React.createElement("b", null, shiftName(it.from), "のまま") : /* @__PURE__ */ React.createElement(React.Fragment, null, shiftName(it.from), " → ", /* @__PURE__ */ React.createElement("b", null, shiftName(it.to))), /* @__PURE__ */ React.createElement("span", { className: "text-gray-500" }, coverItemNote(p, it))))))), plan.wish && /* @__PURE__ */ React.createElement("p", { className: "text-[10px] text-gray-600 leading-snug" }, "希望休（希望シフトで「×」にした日）に出てもらう案です。最後の手段として、念のため依頼してみる場合に使ってください。"), plan.noFuri > 0 && /* @__PURE__ */ React.createElement("p", { className: "text-[10px] text-amber-800 leading-snug" }, "同じ月の中に振替の休みを作れる日が見つかりませんでした（公休が", plan.noFuri, "日減ります）。"), plan.extraOff > 0 && /* @__PURE__ */ React.createElement("p", { className: "text-[10px] text-amber-800 leading-snug" }, "明けの翌日を休みにするため公休が増えますが、同じ月の中に代わりに出勤できる日が見つかりませんでした（公休が規定より", plan.extraOff, "日多くなります）。"), /* @__PURE__ */ React.createElement("div", { className: "flex gap-2 mt-1.5" }, /* @__PURE__ */ React.createElement("button", { onClick: () => applyAbsencePlan(res, plan), className: "bg-blue-600 text-white px-3 py-1 rounded font-bold text-xs hover:bg-blue-700 shadow-sm" }, "この案を反映"), /* @__PURE__ */ React.createElement("button", { onClick: () => copyText(coverPlanText(res, plan), idx), className: "bg-white border border-gray-300 text-gray-700 px-2 py-1 rounded text-xs hover:bg-gray-100" }, absenceCopied === idx ? "✅ コピーしました" : "📋 連絡用にコピー")));
     return /* @__PURE__ */ React.createElement("div", { className: "fixed inset-0 bg-black bg-opacity-40 flex items-center justify-center z-[110]", onClick: close }, /* @__PURE__ */ React.createElement("div", { className: "bg-white rounded-lg p-4 shadow-xl w-11/12 max-w-lg max-h-[90dvh] overflow-y-auto", onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React.createElement("div", { className: "flex justify-between items-center mb-2 border-b pb-2" }, /* @__PURE__ */ React.createElement("h3", { className: "font-bold text-gray-800" }, "🚑 急な欠勤の対応案", /* @__PURE__ */ React.createElement("span", { className: "ml-1.5 text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 rounded px-1.5 py-0.5 align-middle" }, "ベータ版")), /* @__PURE__ */ React.createElement("button", { onClick: close, className: "text-gray-400 hover:text-gray-600 font-bold text-xl leading-none" }, "×")), /* @__PURE__ */ React.createElement("p", { className: "text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1 mb-2 leading-snug" }, "ベータ版（試験中）の機能です。案は参考にとどめ、反映する前に必ずご自身で確認してください。お気づきの点は「問い合わせ先」からお知らせください。"), !res && /* @__PURE__ */ React.createElement("p", { className: "text-sm text-gray-600 py-6 text-center" }, "代わりを頼める組み合わせを探しています…"), res && res.error && /* @__PURE__ */ React.createElement("p", { className: "text-sm text-red-600 py-4" }, "案を探す途中でエラーが起きました。手で調整してください。"), res && !res.error && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("p", { className: "text-sm text-gray-800 mb-1" }, /* @__PURE__ */ React.createElement("b", null, st == null ? void 0 : st.name), "：", res.absDays.map((d) => `${dayLabel(d)} ${shiftName(res.absFrom[d])}`).join("、"), " → ", /* @__PURE__ */ React.createElement("b", null, "欠勤")), res.shortages.length === 0 ? /* @__PURE__ */ React.createElement("div", { className: "bg-green-50 border border-green-200 rounded p-2 text-xs text-green-800 mb-3" }, "人数に余裕があるため、代わりを頼まなくても必要数を満たしています。「欠勤だけ反映」を押してください。") : /* @__PURE__ */ React.createElement("div", { className: "bg-red-50 border border-red-200 rounded p-2 text-xs text-red-800 mb-3" }, "足りなくなるもの：", res.shortages.map((x) => `${x.d}日${multiUnit ? `（${unitName(x.X)}）` : ""} ${COVER_LABEL[x.m]}${x.m === "qual" ? "" : ` ${fmtHours(x.lack)}人`}`).join("、")), ac.excluded.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "text-[11px] text-gray-600 mb-2" }, "除いている人：", ac.excluded.map((id) => {
       var _a2;
       return (_a2 = allStaffData.find((x) => x.id === id)) == null ? void 0 : _a2.name;
