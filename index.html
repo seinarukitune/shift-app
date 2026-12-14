@@ -13,7 +13,7 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-CnUhrprZsazQV4r2WUGrvo0JLMkHDwMaIed/HNh2PUQ=' https://cdn.tailwindcss.com https://unpkg.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-h4A4GxYsJyQpdwcWvT0yePhmZZnv0DdoVjRq2vUKDhY=' https://cdn.tailwindcss.com https://unpkg.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>シフト作成アプリ</title>
@@ -118,7 +118,9 @@ const SHIFT_TYPES = {
   OFF: "×",
   PAID: "有",
   REFRESH: "リ",
-  TRAINING: "研修"
+  TRAINING: "研修",
+  ABSENT: "欠"
+  // 急な欠勤（公休にも勤務にも数えない。あとで「有」などに手で変えられる）
 };
 const SHIFT_ORDER = [
   SHIFT_TYPES.NONE,
@@ -132,7 +134,8 @@ const SHIFT_ORDER = [
   SHIFT_TYPES.OFF,
   SHIFT_TYPES.PAID,
   SHIFT_TYPES.REFRESH,
-  SHIFT_TYPES.TRAINING
+  SHIFT_TYPES.TRAINING,
+  SHIFT_TYPES.ABSENT
 ];
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
 const DEFAULT_DAY_TARGETS = [4, 7, 7, 4, 7, 7, 4];
@@ -146,6 +149,12 @@ const DEFAULT_QUALIFICATIONS = ["介護福祉士", "実務者研修", "初任者
 const CONTACT_EMAIL = "kaigo.app.lab@gmail.com";
 const CONTACT_TYPES = ["ご質問", "不具合の報告", "ご意見・ご要望", "その他"];
 const CHANGELOG = [
+  { version: "v.24", date: "2026-12-14", items: [
+    "【ベータ版】急に欠勤が出たときの「🚑 急な欠勤」を追加しました（試験中の機能です。案は参考としてお使いください）。勤務が入っているマスを押し、「欠勤にして代わりを探す」を押すと、その日を「欠」（欠勤）にして、足りなくなる勤務を誰に頼めばよいかの案を、頼む人数が少ない順に出します（3人まで・5案まで）。",
+    "まず「勤務の延長で回す案」（日勤→早日・日遅など、勤務日は変えない案）を出し、次に「勤務変更の案」を出します。公休の日に出てもらう案では、同じ月の中に振替の休みも作ります。振替の日が見つからないときは「振替の休みなし」と表示します。",
+    "希望休の人に頼む案は、ほかに案がないときだけ「最後の手段」として最後に出します。断られたら「この人を除いて探し直す」で次の案を出せます。「📋 連絡用にコピー」で、依頼の文をコピーできます。",
+    "「この案を反映」を押すとシフトに反映し、欠勤のマスと変えたマスをロックします（「戻る」で取り消せます）。「欠」はあとからマスを押して「有」などに変えられます。印刷・CSVにも「欠」と出ます。"
+  ] },
   { version: "v.23.2", date: "2026-12-12", items: [
     "人数設定に「早番の連続をなるべく避ける」を追加しました。オンにすると、同じ人の早番が2日続かないように担当を入れ替えます（日勤0の体制にも対応）。",
     "人数設定に「足りない日は早日・日遅で補う」を追加しました。早日・日遅のない施設はオフにすると、自動作成では早番・遅番・日勤だけで組みます。"
@@ -227,6 +236,7 @@ const PRINT_COLORS = {
   "有": "#fbcfe8",
   "リ": "#bbf7d0",
   "研修": "#ecfccb",
+  "欠": "#d1d5db",
   "日": "#cffafe",
   "早": "#fef9c3",
   "遅": "#ede9fe",
@@ -455,6 +465,9 @@ function App() {
   const [isDayTargetModalOpen, setIsDayTargetModalOpen] = useState(false);
   const [isShiftTimeModalOpen, setIsShiftTimeModalOpen] = useState(false);
   const [selectingShift, setSelectingShift] = useState(null);
+  const [absenceCase, setAbsenceCase] = useState(null);
+  const [absenceLen, setAbsenceLen] = useState(1);
+  const [absenceCopied, setAbsenceCopied] = useState(-1);
   const [settingForbiddenPairsFor, setSettingForbiddenPairsFor] = useState(null);
   const [selectedTimelineDay, setSelectedTimelineDay] = useState(null);
   const [tempRequested, setTempRequested] = useState("");
@@ -1884,7 +1897,7 @@ function App() {
     return false;
   };
   const isWorkDay = (shift) => {
-    return shift && ![SHIFT_TYPES.OFF, SHIFT_TYPES.PAID, SHIFT_TYPES.REFRESH].includes(shift);
+    return shift && ![SHIFT_TYPES.OFF, SHIFT_TYPES.PAID, SHIFT_TYPES.REFRESH, SHIFT_TYPES.ABSENT].includes(shift);
   };
   const isPotentialWorkDay = (shift) => {
     return shift === SHIFT_TYPES.NONE || isWorkDay(shift);
@@ -1941,7 +1954,7 @@ function App() {
     staffData.forEach((staff) => {
       var _a2;
       const shift = (_a2 = currentSchedule[staff.id]) == null ? void 0 : _a2[day];
-      if (!shift || [SHIFT_TYPES.NONE, SHIFT_TYPES.OFF, SHIFT_TYPES.PAID, SHIFT_TYPES.REFRESH].includes(shift)) return;
+      if (!shift || [SHIFT_TYPES.NONE, SHIFT_TYPES.OFF, SHIFT_TYPES.PAID, SHIFT_TYPES.REFRESH, SHIFT_TYPES.ABSENT].includes(shift)) return;
       let start = 0;
       let end = 0;
       if (shift === SHIFT_TYPES.NIGHT_END) {
@@ -3114,7 +3127,7 @@ function App() {
       }
       return { left, right, total: left + right + 1 };
     };
-    const isOffLikeShift = (v) => v === SHIFT_TYPES.OFF || v === SHIFT_TYPES.PAID || v === SHIFT_TYPES.REFRESH;
+    const isOffLikeShift = (v) => v === SHIFT_TYPES.OFF || v === SHIFT_TYPES.PAID || v === SHIFT_TYPES.REFRESH || v === SHIFT_TYPES.ABSENT;
     const isRestNeighbor = (v) => isOffLikeShift(v) || v === SHIFT_TYPES.NIGHT_END;
     const countIsolatedOffs = (staffId, sched) => {
       let n = 0;
@@ -3227,7 +3240,7 @@ function App() {
             const shiftM2 = getShiftSafe(staff.id, d - 2, newSchedule);
             const shiftP1 = getShiftSafe(staff.id, d + 1, newSchedule);
             const shiftP2 = getShiftSafe(staff.id, d + 2, newSchedule);
-            const isOffLike = (s) => s === SHIFT_TYPES.OFF || s === SHIFT_TYPES.PAID || s === SHIFT_TYPES.REFRESH;
+            const isOffLike = (s) => s === SHIFT_TYPES.OFF || s === SHIFT_TYPES.PAID || s === SHIFT_TYPES.REFRESH || s === SHIFT_TYPES.ABSENT;
             const isOffOrEnd = (s) => isOffLike(s) || s === SHIFT_TYPES.NIGHT_END;
             if (!isOffOrEnd(shiftM1) && isOffOrEnd(shiftM2)) {
               score -= 3e4;
@@ -4375,6 +4388,523 @@ function App() {
       setMessage({ text: "Step 4: 早番・遅番を振り分けました。次は「早遅均」で別パターンを生成できます。" + zeroNote, type: "success" });
     }
   };
+  const unitCfgOf = (uid) => {
+    const cur = uid === activeUnit;
+    const us = cur ? { dayTargets, morningTargets, earlyTargets, eveningTarget, nightShiftCount, nightRequiredQuals, useExtShifts } : unitSettingsRef.current[uid] || {};
+    const um = cur ? { specificDayTargets, specificMorningTargets, nightShiftCount } : unitMonthRef.current[uid] || {};
+    const dt = Array.isArray(us.dayTargets) && us.dayTargets.length === 7 ? us.dayTargets : DEFAULT_DAY_TARGETS;
+    const mt = Array.isArray(us.morningTargets) && us.morningTargets.length === 7 ? us.morningTargets : DEFAULT_MORNING_TARGETS;
+    const et = Array.isArray(us.earlyTargets) && us.earlyTargets.length === 7 ? us.earlyTargets : DEFAULT_EARLY_TARGETS;
+    const earlyT = (dow) => typeof et[dow] === "number" && et[dow] >= 0 ? et[dow] : 1;
+    const dayT = (d, dow) => um.specificDayTargets && um.specificDayTargets[d] !== void 0 ? um.specificDayTargets[d] : dt[dow];
+    return {
+      morning: (d, dow) => {
+        const base = um.specificMorningTargets && um.specificMorningTargets[d] !== void 0 ? um.specificMorningTargets[d] : mt[dow];
+        return dayT(d, dow) === 0 ? Math.min(base, earlyT(dow)) : base;
+      },
+      early: earlyT,
+      ext: us.useExtShifts !== false,
+      // 早日・日遅で補ってよいか
+      evening: typeof us.eveningTarget === "number" ? us.eveningTarget : DEFAULT_EVENING_TARGET,
+      night: typeof um.nightShiftCount === "number" ? um.nightShiftCount : typeof us.nightShiftCount === "number" ? us.nightShiftCount : 2,
+      quals: (us.nightRequiredQuals || []).filter((q) => qualificationOptions.includes(q))
+    };
+  };
+  const SHIFT_NAME = { "早": "早番", "日": "日勤", "遅": "遅番", "早日": "早日", "日遅": "日遅", "当": "夜勤", "明": "明け", "×": "公休", "有": "有休", "リ": "リフレッシュ", "研修": "研修", "欠": "欠勤", "": "空欄" };
+  const shiftName = (v) => SHIFT_NAME[v || ""] || v;
+  const COVER_LABEL = { qual: "夜勤の職種", night: "夜勤", early: "早番", evening: "夕方（遅番）", morning: "朝ピーク" };
+  const EXT_OF = { "日": ["早日", "日遅"], "早": ["早日"], "遅": ["日遅"] };
+  const findCoverPlans = (absentId, startDay, nDays, excluded = []) => {
+    const N = SHIFT_TYPES;
+    const DT = [N.DAY, N.EARLY, N.EARLY_DAY, N.LATE, N.DAY_LATE];
+    const absent = allStaffData.find((x) => x.id === absentId);
+    if (!absent) return null;
+    const S0 = fullSchedule, H0 = helpAssign;
+    const S1 = JSON.parse(JSON.stringify(fullSchedule));
+    const H1 = JSON.parse(JSON.stringify(helpAssign));
+    if (!S1[absentId]) S1[absentId] = {};
+    const dropHelp = (H, id, d) => {
+      if (H[id] && H[id][d]) {
+        delete H[id][d];
+        if (Object.keys(H[id]).length === 0) delete H[id];
+      }
+    };
+    const absDays = [], absFrom = {};
+    for (let d = startDay; d < startDay + nDays && d <= daysInMonth; d++) {
+      const v = S1[absentId][d] || N.NONE;
+      if (!isWorkDay(v)) continue;
+      absFrom[d] = v;
+      S1[absentId][d] = N.ABSENT;
+      dropHelp(H1, absentId, d);
+      absDays.push(d);
+      if (v === N.NIGHT && d + 1 <= daysInMonth && S1[absentId][d + 1] === N.NIGHT_END) {
+        absFrom[d + 1] = N.NIGHT_END;
+        S1[absentId][d + 1] = N.ABSENT;
+        dropHelp(H1, absentId, d + 1);
+        absDays.push(d + 1);
+      }
+    }
+    const d0 = absDays.length ? Math.min(...absDays) : startDay;
+    const cfg = {};
+    unitIds.forEach((u) => {
+      cfg[u] = unitCfgOf(u);
+    });
+    const unitAt = (st, d, H) => H[st.id] && H[st.id][d] || unitOfStaff(st);
+    const metric = (S, H, X, d, m) => {
+      if (m === "qual") {
+        const q = cfg[X].quals;
+        if (q.length === 0) return 0;
+        return allStaffData.some((st) => {
+          var _a2;
+          return ((_a2 = S[st.id]) == null ? void 0 : _a2[d]) === N.NIGHT && unitAt(st, d, H) === X && q.includes(st.qualification);
+        }) ? 1 : 0;
+      }
+      let a = 0;
+      allStaffData.forEach((st) => {
+        var _a2;
+        const v = (_a2 = S[st.id]) == null ? void 0 : _a2[d];
+        if (!v || unitAt(st, d, H) !== X) return;
+        if (m === "night") {
+          if (v === N.NIGHT) a += 1;
+          return;
+        }
+        const hit = m === "morning" ? MORNING_PRESENT_SHIFTS.includes(v) : m === "early" ? v === N.EARLY || v === N.EARLY_DAY : EVENING_PRESENT_SHIFTS.includes(v);
+        if (hit) a += headWeight(st);
+      });
+      return a;
+    };
+    const targetOf = (X, d, m) => {
+      const dow = calendar[d - 1].day, c = cfg[X];
+      if (m === "morning") return c.morning(d, dow);
+      if (m === "early") return c.early(dow);
+      if (m === "evening") return c.evening;
+      if (m === "night") return c.night;
+      return c.quals.length ? 1 : 0;
+    };
+    const METRICS = ["qual", "night", "early", "evening", "morning"];
+    const floorMemo = {};
+    const floorOf = (X, d, m) => {
+      const key = X + "|" + d + "|" + m;
+      if (floorMemo[key] === void 0) floorMemo[key] = Math.min(targetOf(X, d, m), metric(S0, H0, X, d, m));
+      return floorMemo[key];
+    };
+    const deficitsOn = (S, H, days) => {
+      const out = [];
+      days.forEach((d) => unitIds.forEach((X) => METRICS.forEach((m, mi) => {
+        const lack = floorOf(X, d, m) - metric(S, H, X, d, m);
+        if (lack > 1e-9) out.push({ X, d, m, lack, mi });
+      })));
+      return out.sort((a, b) => a.mi - b.mi || a.d - b.d);
+    };
+    const shortages = deficitsOn(S1, H1, [...absDays].sort((a, b) => a - b));
+    const result = { staffId: absentId, absDays, absFrom, S1, H1, shortages, ext: [], plans: [] };
+    if (shortages.length === 0) return result;
+    const tailMemo = {};
+    const tailOf = (id) => {
+      if (tailMemo[id] === void 0) {
+        let n = 0;
+        for (let k = 0; k > -10; k--) {
+          const v = getShiftSafe(id, k, S0);
+          if (v && isWorkDay(v)) n++;
+          else break;
+        }
+        tailMemo[id] = n;
+      }
+      return tailMemo[id];
+    };
+    const maxRunOf = (id, row) => {
+      let mx = 0, run = tailOf(id);
+      for (let k = 1; k <= daysInMonth; k++) {
+        if (row[k] && isWorkDay(row[k])) {
+          run++;
+          if (run > mx) mx = run;
+        } else run = 0;
+      }
+      return mx;
+    };
+    const at = (id, row, k) => k >= 1 && k <= daysInMonth ? row[k] || N.NONE : getShiftSafe(id, k, S0);
+    const rowOk = (st, row, before, days) => {
+      const ds = new Set(days);
+      for (let k = Math.min(...days) - 1; k <= Math.max(...days); k++) {
+        if (!ds.has(k) && !ds.has(k + 1)) continue;
+        if (k + 1 > daysInMonth) continue;
+        const a = at(st.id, row, k), b = at(st.id, row, k + 1);
+        if (!restOk(a, b)) return false;
+        if (a === N.NIGHT && b !== N.NIGHT_END) return false;
+        if (b === N.NIGHT_END && a !== N.NIGHT) return false;
+        if (a === N.NIGHT_END && (DT.includes(b) || b === N.NIGHT || b === N.TRAINING)) return false;
+      }
+      return maxRunOf(st.id, row) <= Math.max(getMaxRun(st), maxRunOf(st.id, before));
+    };
+    const wishOff = (id, d) => {
+      var _a2, _b;
+      return ((_b = (_a2 = shiftRules[id]) == null ? void 0 : _a2[d]) == null ? void 0 : _b.requested) === N.OFF;
+    };
+    const askedShift = (id, d) => {
+      var _a2, _b;
+      const r = (_b = (_a2 = shiftRules[id]) == null ? void 0 : _a2[d]) == null ? void 0 : _b.requested;
+      return !!r && r !== N.OFF;
+    };
+    const movable = (id, d, S) => {
+      var _a2;
+      if (d < d0 || d > daysInMonth) return "";
+      if (getWeekdayFix(id, d) || askedShift(id, d)) return "";
+      const v = ((_a2 = S[id]) == null ? void 0 : _a2[d]) || N.NONE;
+      if (DT.includes(v)) return "work";
+      if (v === N.OFF) return "off";
+      return "";
+    };
+    const applyMod = (S, H, mod) => {
+      const S2 = { ...S, [mod.pid]: { ...S[mod.pid] || {} } };
+      mod.changes.forEach(([k, v]) => {
+        S2[mod.pid][k] = v;
+      });
+      let H2 = H;
+      if (mod.helps.length) {
+        H2 = { ...H, [mod.pid]: { ...H[mod.pid] || {} } };
+        mod.helps.forEach(([k, u]) => {
+          if (u) H2[mod.pid][k] = u;
+          else delete H2[mod.pid][k];
+        });
+        if (Object.keys(H2[mod.pid]).length === 0) delete H2[mod.pid];
+      }
+      return [S2, H2];
+    };
+    const furiMemo = {};
+    const furikaeList = (st) => {
+      var _a2;
+      if (furiMemo[st.id]) return furiMemo[st.id];
+      const row = S1[st.id] || {};
+      const list = [];
+      for (let k = d0; k <= daysInMonth; k++) {
+        if (movable(st.id, k, S1) !== "work" || isNg(st.id, k, N.OFF)) continue;
+        const Y = unitAt(st, k, H1), v = row[k];
+        const slack = metric(S1, H1, Y, k, "morning") - (MORNING_PRESENT_SHIFTS.includes(v) ? headWeight(st) : 0) - floorOf(Y, k, "morning");
+        list.push({ k, sc: slack * 10 + (v === N.DAY ? 2 : 0) - (((_a2 = lockedCells[st.id]) == null ? void 0 : _a2[k]) ? 3 : 0) });
+      }
+      list.sort((a, b) => b.sc - a.sc || a.k - b.k);
+      return furiMemo[st.id] = list;
+    };
+    const pickFurikae = (st, S, H, row, avoid, count) => {
+      var _a2;
+      const picks = [];
+      for (const c of furikaeList(st)) {
+        if (picks.length >= count) break;
+        const k = c.k;
+        if (avoid.has(k) || !DT.includes(row[k]) || movable(st.id, k, S) !== "work") continue;
+        const S2 = { ...S, [st.id]: { ...row, [k]: N.OFF } };
+        let H2 = H;
+        if ((_a2 = H[st.id]) == null ? void 0 : _a2[k]) {
+          H2 = { ...H, [st.id]: { ...H[st.id] } };
+          delete H2[st.id][k];
+        }
+        const Y = unitAt(st, k, H);
+        const bad = METRICS.some((m) => {
+          const after = metric(S2, H2, Y, k, m);
+          return after < floorOf(Y, k, m) - 1e-9 && after < metric(S, H, Y, k, m) - 1e-9;
+        });
+        if (!bad) picks.push(k);
+      }
+      return picks;
+    };
+    const nightCount = (id, S) => calendar.reduce((a, c) => {
+      var _a2;
+      return a + (((_a2 = S[id]) == null ? void 0 : _a2[c.date]) === N.NIGHT ? 1 : 0);
+    }, 0);
+    const genMods = (S, H, plan, def, maxP) => {
+      const { X, d, m } = def;
+      const out = [];
+      const now = metric(S, H, X, d, m);
+      const alts = plan.mods === 0 ? 2 : 1;
+      allStaffData.forEach((st) => {
+        var _a2;
+        if (st.id === absentId || excluded.includes(st.id)) return;
+        if (!plan.persons.has(st.id) && plan.persons.size >= maxP) return;
+        const home = unitOfStaff(st);
+        const curU = ((_a2 = H[st.id]) == null ? void 0 : _a2[d]) || home;
+        if (X !== home && !(st.helpUnits || []).includes(X)) return;
+        if (curU !== X && curU !== home) return;
+        const row = S[st.id] || {};
+        const kind = movable(st.id, d, S);
+        if (!kind) return;
+        const helpTo = curU === X ? [] : [[d, X]];
+        const push = (changes, helps, tags) => {
+          const nrow = { ...row };
+          changes.forEach(([k, v2]) => {
+            nrow[k] = v2;
+          });
+          if (changes.length && !rowOk(st, nrow, row, changes.map((c) => c[0]))) return;
+          const mod = { pid: st.id, changes, helps };
+          const [S2, H2] = applyMod(S, H, mod);
+          if (metric(S2, H2, X, d, m) <= now + 1e-9) return;
+          const days = [.../* @__PURE__ */ new Set([...changes.map((c) => c[0]), ...helps.map((h) => h[0])])];
+          const cost = (tags.wish ? 1e3 : 0) + (tags.noFuri ? 500 : 0) + (plan.persons.has(st.id) ? 0 : 20) + changes.length * 3 + helps.length * 2 + (tags.lockedWork ? 5 : 0) - (tags.ext ? 1 : 0);
+          out.push({ ...mod, S2, H2, days, cost });
+        };
+        if (m === "night" || m === "qual") {
+          if (!["A", "D"].includes(st.group)) return;
+          if (m === "qual" && !cfg[X].quals.includes(st.qualification)) return;
+          if (d + 1 <= daysInMonth && !movable(st.id, d + 1, S)) return;
+          if (isNg(st.id, d, N.NIGHT) || d + 1 <= daysInMonth && isNg(st.id, d + 1, N.NIGHT_END)) return;
+          const pv = at(st.id, row, d - 1);
+          if (pv === N.NIGHT || pv === N.NIGHT_END || !restOk(pv, N.NIGHT)) return;
+          const mates = allStaffData.filter((o) => {
+            var _a3;
+            return o.id !== st.id && ((_a3 = S[o.id]) == null ? void 0 : _a3[d]) === N.NIGHT && unitAt(o, d, H) === X;
+          });
+          if (mates.some((o) => (o.forbiddenPairs || []).includes(st.id) || (st.forbiddenPairs || []).includes(o.id))) return;
+          const changes = [[d, N.NIGHT]];
+          let lost = row[d] === N.OFF ? 1 : 0, gained = 0;
+          let wish = row[d] === N.OFF && wishOff(st.id, d);
+          if (d + 1 <= daysInMonth) {
+            changes.push([d + 1, N.NIGHT_END]);
+            if (row[d + 1] === N.OFF) {
+              lost++;
+              if (wishOff(st.id, d + 1)) wish = true;
+            }
+          }
+          if (d + 2 <= daysInMonth) {
+            const v2 = row[d + 2] || N.NONE;
+            if (DT.includes(v2)) {
+              if (movable(st.id, d + 2, S) !== "work" || isNg(st.id, d + 2, N.OFF)) return;
+              changes.push([d + 2, N.OFF]);
+              gained++;
+            } else if (![N.OFF, N.PAID, N.REFRESH, N.ABSENT, N.NONE].includes(v2)) return;
+          }
+          const helps = [...helpTo];
+          [d + 1, d + 2].forEach((k) => {
+            var _a3;
+            if ((_a3 = H[st.id]) == null ? void 0 : _a3[k]) helps.push([k, null]);
+          });
+          const need = lost - gained;
+          const nrow = { ...row };
+          changes.forEach(([k, v2]) => {
+            nrow[k] = v2;
+          });
+          if (need > 0) {
+            const ks = pickFurikae(st, S, H, nrow, /* @__PURE__ */ new Set([d, d + 1, d + 2]), need);
+            ks.forEach((k) => {
+              var _a3;
+              changes.push([k, N.OFF]);
+              if ((_a3 = H[st.id]) == null ? void 0 : _a3[k]) helps.push([k, null]);
+            });
+            push(changes, helps, { wish, noFuri: need > ks.length });
+          } else push(changes, helps, { wish });
+          return;
+        }
+        const targets = m === "early" ? [N.EARLY, N.EARLY_DAY] : m === "evening" ? [N.LATE, N.DAY_LATE] : [N.DAY, N.DAY_LATE, N.EARLY_DAY, N.EARLY];
+        const v = row[d] || N.NONE;
+        const restChain = (t) => {
+          if ((t === N.LATE || t === N.DAY_LATE) && d + 1 <= daysInMonth && !restOk(t, row[d + 1]) && [N.DAY, N.EARLY, N.EARLY_DAY].includes(row[d + 1]) && movable(st.id, d + 1, S) === "work" && !isNg(st.id, d + 1, N.LATE)) return [[d + 1, N.LATE]];
+          if ((t === N.EARLY || t === N.EARLY_DAY) && d - 1 >= d0 && !restOk(row[d - 1], t) && [N.DAY, N.LATE, N.DAY_LATE].includes(row[d - 1]) && movable(st.id, d - 1, S) === "work" && !isNg(st.id, d - 1, N.EARLY)) return [[d - 1, N.EARLY]];
+          return [];
+        };
+        targets.forEach((t) => {
+          var _a3, _b;
+          if ((t === N.EARLY_DAY || t === N.DAY_LATE) && !cfg[X].ext) return;
+          if (st.group === "C" && t !== N.DAY) return;
+          if (isNg(st.id, d, t)) return;
+          const chain = restChain(t);
+          if (kind === "work") {
+            if (t === v && curU === X) return;
+            const ext = t !== v && curU === X && (EXT_OF[v] || []).includes(t) && chain.length === 0;
+            push(t === v ? [] : [[d, t], ...chain], helpTo, { ext, lockedWork: !!((_a3 = lockedCells[st.id]) == null ? void 0 : _a3[d]) });
+          } else {
+            if (t === N.EARLY_DAY || t === N.DAY_LATE) return;
+            const pv = at(st.id, row, d - 1);
+            if (pv === N.NIGHT_END || pv === N.NIGHT) return;
+            const wish = wishOff(st.id, d);
+            const nrow = { ...row, [d]: t };
+            chain.forEach(([k, x]) => {
+              nrow[k] = x;
+            });
+            const ks = pickFurikae(st, S, H, nrow, /* @__PURE__ */ new Set([d, ...chain.map((c) => c[0])]), alts);
+            const lockedWork = !!((_b = lockedCells[st.id]) == null ? void 0 : _b[d]);
+            if (ks.length === 0) push([[d, t], ...chain], helpTo, { wish, lockedWork, noFuri: true });
+            ks.forEach((k) => {
+              var _a4, _b2;
+              return push([[d, t], ...chain, [k, N.OFF]], [...helpTo, ...((_a4 = H[st.id]) == null ? void 0 : _a4[k]) ? [[k, null]] : []], { wish, lockedWork: lockedWork || !!((_b2 = lockedCells[st.id]) == null ? void 0 : _b2[k]) });
+            });
+          }
+        });
+      });
+      return out;
+    };
+    const sols = /* @__PURE__ */ new Map();
+    const record = (S, H, plan) => {
+      const people = [];
+      let cells = 0, wish = false, noFuri = 0, extraOff = 0, lockedWork = 0, cross = 0;
+      plan.persons.forEach((pid) => {
+        var _a2, _b, _c, _d, _e;
+        const st = allStaffData.find((x) => x.id === pid);
+        const items = [];
+        let offDiff = 0;
+        for (let k = 1; k <= daysInMonth; k++) {
+          const a = ((_a2 = S1[pid]) == null ? void 0 : _a2[k]) || N.NONE, b = ((_b = S[pid]) == null ? void 0 : _b[k]) || N.NONE;
+          const ha = ((_c = H1[pid]) == null ? void 0 : _c[k]) || "", hb = ((_d = H[pid]) == null ? void 0 : _d[k]) || "";
+          if (a === b && ha === hb) continue;
+          if (a === N.OFF) offDiff--;
+          if (b === N.OFF) offDiff++;
+          if (a === N.OFF && b !== N.OFF && wishOff(pid, k)) wish = true;
+          if (((_e = lockedCells[pid]) == null ? void 0 : _e[k]) && (DT.includes(a) || a === N.OFF)) lockedWork++;
+          if (hb) cross++;
+          items.push({ d: k, from: a, to: b, unit: hb, unitChanged: ha !== hb });
+        }
+        if (items.length === 0) return;
+        if (offDiff < 0) noFuri += -offDiff;
+        if (offDiff > 0) extraOff += offDiff;
+        people.push({ id: pid, name: st.name, items });
+        cells += items.length;
+      });
+      if (people.length === 0) return;
+      people.sort((a, b) => a.items[0].d - b.items[0].d);
+      const key = people.map((p) => p.id + ":" + p.items.map((i) => i.d + i.to + i.unit).join(",")).sort().join("/");
+      if (sols.has(key)) return;
+      const ext = people.every((p) => p.items.every((i) => !i.unitChanged && (EXT_OF[i.from] || []).includes(i.to)));
+      let burden = lockedWork * 3 + cross * 2;
+      people.forEach((p) => {
+        burden += maxRunOf(p.id, S[p.id] || {});
+        const tgt = nightTargetsBase[p.id];
+        const over = nightCount(p.id, S) - (typeof tgt === "number" && tgt > 0 ? tgt : nightCount(p.id, S1));
+        if (over > 0) burden += over * 4;
+      });
+      sols.set(key, { S, H, people, cells, persons: people.length, wish, noFuri, extraOff, ext, burden });
+    };
+    let nodes = 0, cap = 0;
+    const MAX_MODS = Math.max(3, absDays.length + 2);
+    const dfs = (S, H, plan, maxP) => {
+      if (++nodes > cap) return;
+      const defs = deficitsOn(S, H, [...plan.touched].sort((a, b) => a - b));
+      if (defs.length === 0) {
+        record(S, H, plan);
+        return;
+      }
+      if (plan.mods >= MAX_MODS) return;
+      const opts = genMods(S, H, plan, defs[0], maxP).sort((a, b) => a.cost - b.cost);
+      for (const o of opts) {
+        if (nodes > cap) return;
+        const persons = new Set(plan.persons);
+        persons.add(o.pid);
+        const touched = new Set(plan.touched);
+        o.days.forEach((k) => touched.add(k));
+        dfs(o.S2, o.H2, { persons, touched, mods: plan.mods + 1 }, maxP);
+      }
+    };
+    const good = () => [...sols.values()].filter((x) => !x.ext && !x.wish && !x.noFuri).length;
+    for (const [maxP, c] of [[1, 4e3], [2, 12e3], [3, 2e4]]) {
+      nodes = 0;
+      cap = c;
+      dfs(S1, H1, { persons: /* @__PURE__ */ new Set(), touched: new Set(absDays), mods: 0 }, maxP);
+      if (good() >= 5) break;
+    }
+    const all = [...sols.values()];
+    result.ext = all.filter((x) => x.ext).sort((a, b) => a.persons - b.persons || a.cells - b.cells || a.burden - b.burden).slice(0, 3);
+    const cat = (x) => x.wish ? 2 : x.noFuri ? 1 : 0;
+    const ranked = all.filter((x) => !x.ext).sort((a, b) => cat(a) - cat(b) || a.persons - b.persons || a.cells - b.cells || a.burden - b.burden);
+    const seen = /* @__PURE__ */ new Set(), uniq = [];
+    for (const x of ranked) {
+      const core = x.people.map((p) => p.id + ":" + p.items.filter((i) => !(i.to === N.OFF && DT.includes(i.from))).map((i) => i.d + i.to + i.unit).join(",")).sort().join("/");
+      if (seen.has(core)) continue;
+      seen.add(core);
+      uniq.push(x);
+    }
+    const leadOf = (x) => (x.people.find((pp) => pp.items.some((i) => absDays.includes(i.d))) || x.people[0]).id;
+    const chosen = [], leads = /* @__PURE__ */ new Set(), groups = /* @__PURE__ */ new Set();
+    const groupOf = (x) => x.people.map((pp) => pp.id).sort().join("+");
+    const take = (x) => {
+      chosen.push(x);
+      leads.add(leadOf(x));
+      groups.add(groupOf(x));
+    };
+    uniq.forEach((x) => {
+      if (chosen.length < 5 && !leads.has(leadOf(x))) take(x);
+    });
+    uniq.forEach((x) => {
+      if (chosen.length < 5 && !chosen.includes(x) && !groups.has(groupOf(x))) take(x);
+    });
+    uniq.forEach((x) => {
+      if (chosen.length < 5 && !chosen.includes(x)) take(x);
+    });
+    result.plans = chosen.sort((a, b) => uniq.indexOf(a) - uniq.indexOf(b));
+    return result;
+  };
+  const runAbsenceSearch = (staffId, startDay, nDays, excluded = []) => {
+    setAbsenceCopied(-1);
+    setAbsenceCase({ staffId, startDay, nDays, excluded, result: null });
+    setTimeout(() => {
+      let result = null;
+      try {
+        result = findCoverPlans(staffId, startDay, nDays, excluded);
+      } catch (e) {
+        console.error(e);
+      }
+      setAbsenceCase((prev) => prev && prev.staffId === staffId && prev.startDay === startDay ? { ...prev, result: result || { error: true } } : prev);
+    }, 60);
+  };
+  const applyAbsencePlan = (res, plan) => {
+    var _a2;
+    saveHistory();
+    setFullSchedule(plan ? plan.S : res.S1);
+    setHelpAssign(plan ? plan.H : res.H1);
+    setLockedCells((prev) => {
+      const next = { ...prev };
+      const lock = (id, d) => {
+        next[id] = { ...next[id] || {}, [d]: true };
+      };
+      res.absDays.forEach((d) => lock(res.staffId, d));
+      if (plan) plan.people.forEach((p) => p.items.forEach((it) => lock(p.id, it.d)));
+      return next;
+    });
+    setScheduleStep(step);
+    const who = ((_a2 = allStaffData.find((x) => x.id === res.staffId)) == null ? void 0 : _a2.name) || "";
+    const days = res.absDays.map((d) => d + "日").join("・");
+    setMessage({
+      text: plan ? `🚑 ${who}の欠勤（${days}）に、案を反映しました。連絡が必要な方 → ${plan.people.map((p) => p.name).join("、")}。変えたマスはロックしています（↩️ 戻るで取り消せます）。「欠」はあとで「有」などに変えられます。` : `🚑 ${who}の${days}を欠勤にしました。代わりは手で調整してください（↩️ 戻るで取り消せます）。「欠」はあとで「有」などに変えられます。`,
+      type: "success"
+    });
+    setAbsenceCase(null);
+  };
+  const dayLabel = (d) => {
+    var _a2, _b;
+    return `${month}月${d}日(${WEEKDAYS[(_b = (_a2 = calendar[d - 1]) == null ? void 0 : _a2.day) != null ? _b : 0]})`;
+  };
+  const coverItemNote = (p, it) => {
+    if (it.to === SHIFT_TYPES.OFF && [SHIFT_TYPES.DAY, SHIFT_TYPES.EARLY, SHIFT_TYPES.EARLY_DAY, SHIFT_TYPES.LATE, SHIFT_TYPES.DAY_LATE].includes(it.from)) {
+      const prev = p.items.find((x) => x.d === it.d - 1);
+      return prev && prev.to === SHIFT_TYPES.NIGHT_END ? "（明けの翌日の休み）" : "（振替の休み）";
+    }
+    if (it.unitChanged) return it.unit ? `（${unitName(it.unit)}へ応援）` : "（所属ユニットで勤務）";
+    return "";
+  };
+  const coverItemChange = (it) => it.from === it.to ? `${shiftName(it.from)}のまま` : `${shiftName(it.from)}→${shiftName(it.to)}`;
+  const coverPlanText = (res, plan) => {
+    var _a2;
+    const who = ((_a2 = allStaffData.find((x) => x.id === res.staffId)) == null ? void 0 : _a2.name) || "";
+    const lines = [`【勤務変更のお願い】${who}さんが ${res.absDays.map(dayLabel).join("・")} 欠勤のため、次の変更をお願いできますか。`];
+    plan.people.forEach((p) => {
+      lines.push(`・${p.name}さん：` + p.items.map((it) => `${dayLabel(it.d)} ${coverItemChange(it)}${coverItemNote(p, it)}`).join("、"));
+    });
+    return lines.join("\n");
+  };
+  const copyText = (text, idx) => {
+    const done = () => setAbsenceCopied(idx);
+    const fallback = () => {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        done();
+      } catch (e) {
+      }
+      document.body.removeChild(ta);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback);
+    else fallback();
+  };
   const runAutoHelp = () => {
     if (!multiUnit) return;
     const N = SHIFT_TYPES;
@@ -4382,28 +4912,7 @@ function App() {
     const H = JSON.parse(JSON.stringify(helpAssign));
     const DAYTYPES = [N.DAY, N.EARLY, N.EARLY_DAY, N.LATE, N.DAY_LATE];
     const isOffLike = (v) => [N.OFF, N.PAID, N.REFRESH].includes(v);
-    const cfgOf = (uid) => {
-      const cur = uid === activeUnit;
-      const us = cur ? { dayTargets, morningTargets, earlyTargets, eveningTarget, nightShiftCount, nightRequiredQuals, useExtShifts } : unitSettingsRef.current[uid] || {};
-      const um = cur ? { specificDayTargets, specificMorningTargets, nightShiftCount } : unitMonthRef.current[uid] || {};
-      const dt = Array.isArray(us.dayTargets) && us.dayTargets.length === 7 ? us.dayTargets : DEFAULT_DAY_TARGETS;
-      const mt = Array.isArray(us.morningTargets) && us.morningTargets.length === 7 ? us.morningTargets : DEFAULT_MORNING_TARGETS;
-      const et = Array.isArray(us.earlyTargets) && us.earlyTargets.length === 7 ? us.earlyTargets : DEFAULT_EARLY_TARGETS;
-      const earlyT = (dow) => typeof et[dow] === "number" && et[dow] >= 0 ? et[dow] : 1;
-      const dayT = (d, dow) => um.specificDayTargets && um.specificDayTargets[d] !== void 0 ? um.specificDayTargets[d] : dt[dow];
-      return {
-        morning: (d, dow) => {
-          const base = um.specificMorningTargets && um.specificMorningTargets[d] !== void 0 ? um.specificMorningTargets[d] : mt[dow];
-          return dayT(d, dow) === 0 ? Math.min(base, earlyT(dow)) : base;
-        },
-        early: earlyT,
-        ext: us.useExtShifts !== false,
-        // 早日・日遅で補ってよいか
-        evening: typeof us.eveningTarget === "number" ? us.eveningTarget : DEFAULT_EVENING_TARGET,
-        night: typeof um.nightShiftCount === "number" ? um.nightShiftCount : typeof us.nightShiftCount === "number" ? us.nightShiftCount : 2,
-        quals: (us.nightRequiredQuals || []).filter((q) => qualificationOptions.includes(q))
-      };
-    };
+    const cfgOf = unitCfgOf;
     const cfg = {};
     unitIds.forEach((u) => {
       cfg[u] = cfgOf(u);
@@ -5007,6 +5516,8 @@ function App() {
         return "bg-green-100 text-green-700 font-bold border-green-200";
       case SHIFT_TYPES.TRAINING:
         return "bg-lime-100 text-lime-800 font-bold border-lime-200";
+      case SHIFT_TYPES.ABSENT:
+        return "bg-gray-400 text-white font-bold border-gray-500";
       case SHIFT_TYPES.DAY:
         return "bg-cyan-100 text-cyan-800 border-cyan-200 font-medium";
       case SHIFT_TYPES.EARLY:
@@ -5308,6 +5819,7 @@ function App() {
       "×：公休",
       "有：有給休暇",
       "リ：リフレッシュ休暇",
+      "欠：欠勤",
       ...multiUnit ? ["→2など：その日は他のユニットへ応援"] : []
     ].join("　");
     return /* @__PURE__ */ React.createElement(
@@ -5417,6 +5929,7 @@ function App() {
       SHIFT_TYPES.TRAINING,
       SHIFT_TYPES.PAID,
       SHIFT_TYPES.REFRESH,
+      SHIFT_TYPES.ABSENT,
       SHIFT_TYPES.OFF,
       SHIFT_TYPES.NONE
     ];
@@ -5873,7 +6386,24 @@ function App() {
       },
       type === SHIFT_TYPES.NONE ? "空" : type
     );
-  }))), multiUnit && (() => {
+  }))), (() => {
+    var _a2;
+    const cur = ((_a2 = fullSchedule[selectingShift.staffId]) == null ? void 0 : _a2[selectingShift.day]) || "";
+    const ok = [SHIFT_TYPES.DAY, SHIFT_TYPES.EARLY, SHIFT_TYPES.EARLY_DAY, SHIFT_TYPES.LATE, SHIFT_TYPES.DAY_LATE, SHIFT_TYPES.NIGHT, SHIFT_TYPES.TRAINING].includes(cur);
+    if (!ok) return null;
+    return /* @__PURE__ */ React.createElement("div", { className: "border-t pt-3 mb-4" }, /* @__PURE__ */ React.createElement("h4", { className: "text-xs font-bold text-red-600 mb-2" }, "🚑 急な欠勤", /* @__PURE__ */ React.createElement("span", { className: "ml-1.5 text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 rounded px-1.5 py-0.5 align-middle" }, "ベータ版")), /* @__PURE__ */ React.createElement("div", { className: "flex items-center gap-2" }, /* @__PURE__ */ React.createElement("span", { className: "text-xs text-gray-600" }, "この日から"), /* @__PURE__ */ React.createElement("select", { value: absenceLen, onChange: (e) => setAbsenceLen(Number(e.target.value)), className: "border rounded p-1 text-sm" }, [1, 2, 3, 4, 5, 6, 7].map((n) => /* @__PURE__ */ React.createElement("option", { key: n, value: n }, n, "日間"))), /* @__PURE__ */ React.createElement(
+      "button",
+      {
+        onClick: () => {
+          const { staffId, day } = selectingShift;
+          setSelectingShift(null);
+          runAbsenceSearch(staffId, day, absenceLen, []);
+        },
+        className: "flex-1 bg-red-600 text-white px-2 py-1.5 rounded font-bold hover:bg-red-700 text-xs sm:text-sm shadow-sm"
+      },
+      "欠勤にして代わりを探す"
+    )), /* @__PURE__ */ React.createElement("p", { className: "text-[10px] text-gray-500 mt-1 leading-snug" }, "「欠」にして足りなくなる勤務を、誰に頼めばよいか案を出します（頼む人数が少ない順）。案を選ぶまでシフトは変わりません。"));
+  })(), multiUnit && (() => {
     var _a2;
     const st = allStaffData.find((x) => x.id === selectingShift.staffId);
     if (!st) return null;
@@ -5902,8 +6432,8 @@ function App() {
       className: "w-full border rounded p-1.5 text-sm"
     },
     /* @__PURE__ */ React.createElement("option", { value: "" }, "(指定なし)"),
-    SHIFT_ORDER.filter((s) => s !== "").map((s) => /* @__PURE__ */ React.createElement("option", { key: s, value: s }, s))
-  )), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("label", { className: "block text-xs text-gray-700 mb-1" }, "NGシフト (割り当て除外・複数選択可)"), /* @__PURE__ */ React.createElement("div", { className: "flex flex-wrap gap-1.5" }, SHIFT_ORDER.filter((s) => s !== "").map((s) => /* @__PURE__ */ React.createElement("label", { key: s, className: `flex items-center justify-center border rounded px-2 py-1 text-xs cursor-pointer transition-colors ${tempNgs.includes(s) ? "bg-red-500 text-white border-red-600" : "bg-gray-50 text-gray-600 border-gray-300 hover:bg-gray-100"}` }, /* @__PURE__ */ React.createElement(
+    SHIFT_ORDER.filter((s) => s !== "" && s !== SHIFT_TYPES.ABSENT).map((s) => /* @__PURE__ */ React.createElement("option", { key: s, value: s }, s))
+  )), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("label", { className: "block text-xs text-gray-700 mb-1" }, "NGシフト (割り当て除外・複数選択可)"), /* @__PURE__ */ React.createElement("div", { className: "flex flex-wrap gap-1.5" }, SHIFT_ORDER.filter((s) => s !== "" && s !== SHIFT_TYPES.ABSENT).map((s) => /* @__PURE__ */ React.createElement("label", { key: s, className: `flex items-center justify-center border rounded px-2 py-1 text-xs cursor-pointer transition-colors ${tempNgs.includes(s) ? "bg-red-500 text-white border-red-600" : "bg-gray-50 text-gray-600 border-gray-300 hover:bg-gray-100"}` }, /* @__PURE__ */ React.createElement(
     "input",
     {
       type: "checkbox",
@@ -5914,7 +6444,23 @@ function App() {
         else setTempNgs(tempNgs.filter((n) => n !== s));
       }
     }
-  ), s)))))), /* @__PURE__ */ React.createElement("div", { className: "flex justify-end gap-2 border-t pt-3" }, /* @__PURE__ */ React.createElement("button", { onClick: () => setSelectingShift(null), className: "bg-gray-200 text-gray-700 px-3 py-1.5 rounded font-bold hover:bg-gray-300 text-sm" }, "キャンセル"), /* @__PURE__ */ React.createElement("button", { onClick: handleSaveRules, className: "bg-blue-600 text-white px-4 py-1.5 rounded font-bold hover:bg-blue-700 text-sm shadow-sm" }, "条件を保存")))), isShiftTimeModalOpen && /* @__PURE__ */ React.createElement("div", { className: "fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[120]", onClick: () => setIsShiftTimeModalOpen(false) }, /* @__PURE__ */ React.createElement("div", { className: "bg-white rounded-lg p-4 shadow-xl w-11/12 max-w-sm max-h-[90dvh] overflow-y-auto", onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React.createElement("h3", { className: "font-bold text-lg mb-4" }, "⏰ シフト時間設定"), /* @__PURE__ */ React.createElement("div", { className: "space-y-3" }, [
+  ), s)))))), /* @__PURE__ */ React.createElement("div", { className: "flex justify-end gap-2 border-t pt-3" }, /* @__PURE__ */ React.createElement("button", { onClick: () => setSelectingShift(null), className: "bg-gray-200 text-gray-700 px-3 py-1.5 rounded font-bold hover:bg-gray-300 text-sm" }, "キャンセル"), /* @__PURE__ */ React.createElement("button", { onClick: handleSaveRules, className: "bg-blue-600 text-white px-4 py-1.5 rounded font-bold hover:bg-blue-700 text-sm shadow-sm" }, "条件を保存")))), absenceCase && (() => {
+    const ac = absenceCase, res = ac.result;
+    const st = allStaffData.find((x) => x.id === ac.staffId);
+    const close = () => setAbsenceCase(null);
+    const card = (plan, idx, title) => /* @__PURE__ */ React.createElement("div", { key: idx, className: `border rounded-lg p-2.5 mb-2 ${plan.wish ? "border-gray-300 bg-gray-50" : plan.noFuri ? "border-amber-300 bg-amber-50" : "border-blue-200 bg-blue-50"}` }, /* @__PURE__ */ React.createElement("div", { className: "flex flex-wrap items-center gap-1.5 mb-1" }, /* @__PURE__ */ React.createElement("span", { className: "font-bold text-sm text-gray-800" }, title), plan.wish && /* @__PURE__ */ React.createElement("span", { className: "text-[10px] bg-gray-600 text-white px-1.5 py-0.5 rounded" }, "最後の手段"), plan.noFuri > 0 && /* @__PURE__ */ React.createElement("span", { className: "text-[10px] bg-amber-500 text-white px-1.5 py-0.5 rounded" }, "振替の休みなし")), plan.people.map((p) => /* @__PURE__ */ React.createElement("div", { key: p.id, className: "text-xs text-gray-800 mb-1 leading-relaxed" }, /* @__PURE__ */ React.createElement("span", { className: "font-bold" }, p.name), /* @__PURE__ */ React.createElement(
+      "button",
+      {
+        onClick: () => runAbsenceSearch(ac.staffId, ac.startDay, ac.nDays, [...ac.excluded, p.id]),
+        className: "ml-1 text-[10px] text-gray-500 underline hover:text-red-600"
+      },
+      "この人を除いて探し直す"
+    ), /* @__PURE__ */ React.createElement("div", { className: "pl-2" }, p.items.map((it) => /* @__PURE__ */ React.createElement("div", { key: it.d }, dayLabel(it.d), "　", it.from === it.to ? /* @__PURE__ */ React.createElement("b", null, shiftName(it.from), "のまま") : /* @__PURE__ */ React.createElement(React.Fragment, null, shiftName(it.from), " → ", /* @__PURE__ */ React.createElement("b", null, shiftName(it.to))), /* @__PURE__ */ React.createElement("span", { className: "text-gray-500" }, coverItemNote(p, it))))))), plan.wish && /* @__PURE__ */ React.createElement("p", { className: "text-[10px] text-gray-600 leading-snug" }, "希望休（希望シフトで「×」にした日）に出てもらう案です。最後の手段として、念のため依頼してみる場合に使ってください。"), plan.noFuri > 0 && /* @__PURE__ */ React.createElement("p", { className: "text-[10px] text-amber-800 leading-snug" }, "同じ月の中に振替の休みを作れる日が見つかりませんでした（公休が", plan.noFuri, "日減ります）。"), plan.extraOff > 0 && /* @__PURE__ */ React.createElement("p", { className: "text-[10px] text-gray-600 leading-snug" }, "明けの翌日を休みにするため、公休が", plan.extraOff, "日増えます。"), /* @__PURE__ */ React.createElement("div", { className: "flex gap-2 mt-1.5" }, /* @__PURE__ */ React.createElement("button", { onClick: () => applyAbsencePlan(res, plan), className: "bg-blue-600 text-white px-3 py-1 rounded font-bold text-xs hover:bg-blue-700 shadow-sm" }, "この案を反映"), /* @__PURE__ */ React.createElement("button", { onClick: () => copyText(coverPlanText(res, plan), idx), className: "bg-white border border-gray-300 text-gray-700 px-2 py-1 rounded text-xs hover:bg-gray-100" }, absenceCopied === idx ? "✅ コピーしました" : "📋 連絡用にコピー")));
+    return /* @__PURE__ */ React.createElement("div", { className: "fixed inset-0 bg-black bg-opacity-40 flex items-center justify-center z-[110]", onClick: close }, /* @__PURE__ */ React.createElement("div", { className: "bg-white rounded-lg p-4 shadow-xl w-11/12 max-w-lg max-h-[90dvh] overflow-y-auto", onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React.createElement("div", { className: "flex justify-between items-center mb-2 border-b pb-2" }, /* @__PURE__ */ React.createElement("h3", { className: "font-bold text-gray-800" }, "🚑 急な欠勤の対応案", /* @__PURE__ */ React.createElement("span", { className: "ml-1.5 text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 rounded px-1.5 py-0.5 align-middle" }, "ベータ版")), /* @__PURE__ */ React.createElement("button", { onClick: close, className: "text-gray-400 hover:text-gray-600 font-bold text-xl leading-none" }, "×")), /* @__PURE__ */ React.createElement("p", { className: "text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1 mb-2 leading-snug" }, "ベータ版（試験中）の機能です。案は参考にとどめ、反映する前に必ずご自身で確認してください。お気づきの点は「問い合わせ先」からお知らせください。"), !res && /* @__PURE__ */ React.createElement("p", { className: "text-sm text-gray-600 py-6 text-center" }, "代わりを頼める組み合わせを探しています…"), res && res.error && /* @__PURE__ */ React.createElement("p", { className: "text-sm text-red-600 py-4" }, "案を探す途中でエラーが起きました。手で調整してください。"), res && !res.error && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("p", { className: "text-sm text-gray-800 mb-1" }, /* @__PURE__ */ React.createElement("b", null, st == null ? void 0 : st.name), "：", res.absDays.map((d) => `${dayLabel(d)} ${shiftName(res.absFrom[d])}`).join("、"), " → ", /* @__PURE__ */ React.createElement("b", null, "欠勤")), res.shortages.length === 0 ? /* @__PURE__ */ React.createElement("div", { className: "bg-green-50 border border-green-200 rounded p-2 text-xs text-green-800 mb-3" }, "人数に余裕があるため、代わりを頼まなくても必要数を満たしています。「欠勤だけ反映」を押してください。") : /* @__PURE__ */ React.createElement("div", { className: "bg-red-50 border border-red-200 rounded p-2 text-xs text-red-800 mb-3" }, "足りなくなるもの：", res.shortages.map((x) => `${x.d}日${multiUnit ? `（${unitName(x.X)}）` : ""} ${COVER_LABEL[x.m]}${x.m === "qual" ? "" : ` ${fmtHours(x.lack)}人`}`).join("、")), ac.excluded.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "text-[11px] text-gray-600 mb-2" }, "除いている人：", ac.excluded.map((id) => {
+      var _a2;
+      return (_a2 = allStaffData.find((x) => x.id === id)) == null ? void 0 : _a2.name;
+    }).join("、"), /* @__PURE__ */ React.createElement("button", { onClick: () => runAbsenceSearch(ac.staffId, ac.startDay, ac.nDays, []), className: "ml-2 underline text-blue-600" }, "元に戻す")), res.ext.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "mb-3" }, /* @__PURE__ */ React.createElement("h4", { className: "text-xs font-bold text-gray-600 mb-1" }, "① 勤務の延長で回す案（勤務日は変わりません）"), res.ext.map((plan, i) => card(plan, 100 + i, `延長案${i + 1}（${plan.persons}人に依頼）`))), res.shortages.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "mb-2" }, /* @__PURE__ */ React.createElement("h4", { className: "text-xs font-bold text-gray-600 mb-1" }, res.ext.length > 0 ? "② " : "", "勤務変更の案（頼む人数が少ない順）"), res.plans.length === 0 && /* @__PURE__ */ React.createElement("p", { className: "text-xs text-gray-600 bg-gray-50 border rounded p-2" }, "勤務のルールを守ったまま組める案が見つかりませんでした（3人まで）。残業やほかの方法で調整してください。"), res.plans.map((plan, i) => card(plan, i, `案${i + 1}（${plan.persons}人に依頼）`))), /* @__PURE__ */ React.createElement("p", { className: "text-[10px] text-gray-500 leading-snug mb-3" }, "案は勤務のルール（勤務の間隔・明けの翌日の休み・連勤の上限・NG・夜勤の職種・ペア禁止・応援可）を守った候補です。ご本人の都合まではわからないので、依頼して確かめてください。断られたら「この人を除いて探し直す」で次の案を出せます。"), /* @__PURE__ */ React.createElement("div", { className: "flex justify-end gap-2 border-t pt-3" }, /* @__PURE__ */ React.createElement("button", { onClick: close, className: "bg-gray-200 text-gray-700 px-3 py-1.5 rounded font-bold hover:bg-gray-300 text-sm" }, "閉じる（変えない）"), /* @__PURE__ */ React.createElement("button", { onClick: () => applyAbsencePlan(res, null), className: "bg-gray-700 text-white px-3 py-1.5 rounded font-bold hover:bg-gray-800 text-sm" }, "欠勤だけ反映")))));
+  })(), isShiftTimeModalOpen && /* @__PURE__ */ React.createElement("div", { className: "fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[120]", onClick: () => setIsShiftTimeModalOpen(false) }, /* @__PURE__ */ React.createElement("div", { className: "bg-white rounded-lg p-4 shadow-xl w-11/12 max-w-sm max-h-[90dvh] overflow-y-auto", onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React.createElement("h3", { className: "font-bold text-lg mb-4" }, "⏰ シフト時間設定"), /* @__PURE__ */ React.createElement("div", { className: "space-y-3" }, [
     { key: "EARLY", label: "早番 (早)" },
     { key: "DAY", label: "日勤" },
     { key: "LATE", label: "遅番 (遅)" },

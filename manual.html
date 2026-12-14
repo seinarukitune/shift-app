@@ -64,7 +64,8 @@
   .chip { display: inline-block; min-width: 2.2em; text-align: center; border-radius: 5px; padding: 0 6px; font-weight: bold; border: 1px solid rgba(0,0,0,.08); }
   .c-day { background: #cffafe; } .c-early { background: #fef9c3; } .c-late { background: #f3e8ff; color: #6b21a8; }
   .c-night { background: #4f46e5; color: #fff; } .c-end { background: #fed7aa; } .c-off { background: #fee2e2; color: #b91c1c; }
-  .c-paid { background: #fce7f3; } .c-mix { background: #f5d0fe; color: #86198f; } .c-other { background: #e5e7eb; }
+  .c-paid { background: #fce7f3; } .c-mix { background: #f5d0fe; color: #86198f; } .c-other { background: #e5e7eb; } .c-absent { background: #9ca3af; color: #fff; }
+  .beta { display: inline-block; font-size: 12px; font-weight: bold; color: #92400e; background: #fef3c7; border: 1px solid #fcd34d; border-radius: 4px; padding: 0 6px; margin-left: 6px; vertical-align: middle; }
   .red-frame { display: inline-block; width: 1.4em; height: 1.1em; border: 3px solid red; vertical-align: -2px; }
   details { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin: 8px 0; }
   details summary { cursor: pointer; font-weight: bold; color: var(--navy); }
@@ -93,7 +94,7 @@
 
 <header class="top" id="top">
   <div class="inner">
-    <div class="kicker">シフト作成アプリ（試験運用版 v.21）</div>
+    <div class="kicker">シフト作成アプリ（試験運用版 v.24）</div>
     <h1>取扱説明書</h1>
     <p>介護老人保健施設の現場職員が、生成AIを設計の相談相手にしながら自作したシフト自動作成アプリの使い方です。</p>
     <div class="actions">
@@ -114,7 +115,7 @@
       <li><a href="#codes">勤務記号の一覧</a></li>
       <li><a href="#setup">最初の準備（初回のみ）</a>（<a href="#hours">勤務時間で公休数を決める</a>・<a href="#units">複数のユニットで使う</a>）</li>
       <li><a href="#monthly">毎月の作成手順（6ステップ）</a></li>
-      <li><a href="#edit">手で直す・確定する</a></li>
+      <li><a href="#edit">手で直す・確定する</a>（<a href="#absence">急に欠勤が出たとき（ベータ版）</a>）</li>
       <li><a href="#check">警告の見方と確認</a></li>
       <li><a href="#files">ファイルの読み込み・書き出し</a></li>
       <li><a href="#mobile">スマートフォンで使う</a></li>
@@ -196,6 +197,7 @@
       <tr><td><span class="chip c-paid">有</span></td><td>有給休暇</td><td>―</td></tr>
       <tr><td><span class="chip c-other">リ</span></td><td>リフレッシュ休暇（特別休暇）</td><td>―</td></tr>
       <tr><td><span class="chip c-other">研修</span></td><td>研修</td><td>―</td></tr>
+      <tr><td><span class="chip c-absent">欠</span></td><td>欠勤（<a href="#absence">急な欠勤</a>で入ります。公休にも勤務にも数えません。あとで「有」などに変えられます）</td><td>―</td></tr>
     </table>
   </section>
 
@@ -355,9 +357,10 @@
   <section id="edit">
     <h2><span class="num">7</span>手で直す・確定する</h2>
     <h3>マスをクリックして入力する</h3>
-    <figure><img src="manual_img/cell.jpg?v=23" alt="マスの設定画面" loading="lazy"><figcaption>マスをクリックすると開く設定画面</figcaption></figure>
+    <figure><img src="manual_img/cell.jpg?v=24" alt="マスの設定画面" loading="lazy"><figcaption>マスをクリックすると開く設定画面</figcaption></figure>
     <table>
       <tr><th>① シフトの直接入力（確定）</th><td>押した勤務がそのマスに入ります。「空」でマスを空にします。</td></tr>
+      <tr><th>🚑 急な欠勤<span class="beta">ベータ版</span></th><td>勤務が入っているマスに出ます。<span class="ui">欠勤にして代わりを探す</span> を押すと、誰に頼めばよいかの案を出します（<a href="#absence">下の説明</a>）。</td></tr>
       <tr><th>② 希望・NG設定（自動配置用）</th><td><b>希望シフト</b>：自動配置のとき最優先で入れる勤務（希望休など）。入ったマスには「希」の印が付きます。<br><b>NGシフト</b>：その日に入れない勤務（複数選べます）。マスに「NG」の印が付きます。<br>選んだら <span class="ui">条件を保存</span> を押します。</td></tr>
     </table>
     <h3>ロック（固定）</h3>
@@ -369,6 +372,36 @@
       <tr><th><span class="ui">◀</span></th><td>ひとつ前のステップに戻ります。</td></tr>
       <tr><th><span class="ui">🗑️</span></th><td>その月のシフト表・ロック・希望/NGをすべて消して、最初からやり直します。<b>職員設定や人数設定は消えません。</b></td></tr>
     </table>
+
+    <h3 id="absence">急に欠勤が出たとき（🚑 急な欠勤）<span class="beta">ベータ版</span></h3>
+    <div class="warn"><b>ベータ版（試験中）の機能です。</b>案は参考にとどめ、反映する前に必ずご自身で確認してください。お気づきの点があれば「問い合わせ先」からお知らせください。</div>
+    <p>シフトを作ったあとで急に休む人が出たとき、足りなくなる勤務を<b>誰に頼めばよいか</b>の案を出します。案は<b>頼む人数が少ない順</b>に並び、できるだけ勤務を変えずに済む案から出ます。</p>
+    <ol class="steps">
+      <li>休む人の、休む日のマスをクリックします（勤務が入っているマス）。</li>
+      <li>「🚑 急な欠勤」で、休む日数（1〜7日間）を選び、<span class="ui">欠勤にして代わりを探す</span> を押します。</li>
+      <li>案の一覧が出ます。案を選んで <span class="ui">この案を反映</span> を押すと、シフトに入ります。</li>
+    </ol>
+    <figure><img src="manual_img/absence.jpg?v=24" alt="急な欠勤の対応案" loading="lazy" style="max-width:528px"><figcaption>急な欠勤の対応案（頼む人数が少ない順）</figcaption></figure>
+    <table>
+      <tr><th>足りなくなるもの</th><td>休む人が抜けると足りなくなる勤務（夜勤・早番・夕方・朝の人数・夜勤に含める職種）を表示します。人数に余裕があって足りなくならないときは、<span class="ui">欠勤だけ反映</span> を押してください。</td></tr>
+      <tr><th>① 勤務の延長で回す案</th><td>日勤→早日・日遅のように、<b>勤務日は変えず</b>に時間を延ばして回す案です（<span class="ui">📊 人数設定</span> の「足りない日は早日・日遅で補う」がオンのとき）。</td></tr>
+      <tr><th>② 勤務変更の案</th><td>勤務の種類を変える、公休の日に出てもらう、夜勤を代わってもらう、などの案です。<b>頼む人数が少ない順</b>に、最大5案（1案あたり3人まで）出します。<br>
+        公休の日に出てもらう案では、<b>同じ月の中に振替の休み</b>を作ります（「（振替の休み）」と書いた日）。振替にできる日が見つからないときは「<b>振替の休みなし</b>」の印が付き、その人の公休が1日減ります。<br>
+        夜勤を代わってもらう案では、明けと、明けの翌日の休みも合わせて組みます。</td></tr>
+      <tr><th>最後の手段</th><td><b>希望休</b>（希望シフトで「×」にした日。「希」の印が付いたマス）の人に頼む案は、ほかに案がないときだけ「最後の手段」の印を付けて最後に出します。念のため頼んでみる、という案です。<br>頼む人数が同じ案の中では、ロックしたマスを変えない案を先に出します。</td></tr>
+      <tr><th><span class="ui">この人を除いて探し直す</span></th><td>頼んだ人に断られたら押します。その人を除いて、次の案を出し直します（<span class="ui">元に戻す</span> で除くのをやめられます）。</td></tr>
+      <tr><th><span class="ui">📋 連絡用にコピー</span></th><td>「【勤務変更のお願い】」で始まる依頼の文をコピーします。メールやLINEに貼り付けて使えます。</td></tr>
+      <tr><th><span class="ui">欠勤だけ反映</span></th><td>休む人のマスを「欠」にするだけで、ほかの人は変えません。</td></tr>
+    </table>
+    <figure><img src="manual_img/absence_done.jpg?v=24" alt="案を反映したあと" loading="lazy"><figcaption>案を反映したあと（休む人は「欠」、変えたマスはロックされます）</figcaption></figure>
+    <ul>
+      <li>反映すると、欠勤のマスと変えたマスにロックがかかります。やめたいときは <span class="ui">↩️ 戻る</span> で取り消せます。</li>
+      <li>夜勤（当）の人が休むときは、翌日の「明」も「欠」になります。</li>
+      <li>「欠」は公休にも勤務にも数えません。あとでマスをクリックして「有」（有給休暇）などに変えられます。</li>
+      <li>案は、勤務の間隔（休息時間）・明けの翌日の休み・連勤の上限・NG・曜日固定・夜勤できる職種・ペア禁止・応援可 などのルールを守った候補です。ご本人の都合まではわからないので、依頼して確かめてください。</li>
+      <li>ユニットを使っている場合、「〇〇へ応援可」の職員も候補になります（「（ユニット名へ応援）」と表示します）。</li>
+      <li>案を探すのは、欠勤の日から後ろの日だけです。それより前の日は変えません。</li>
+    </ul>
   </section>
 
   <!-- 8 -->
@@ -463,6 +496,9 @@
     <details><summary>同じ人の早番が続いてしまう</summary>
       <span class="ui">📊 人数設定</span> の「早番の連続をなるべく避ける」にチェックを入れてから、ステップ4の <span class="ui">⚖️ 早遅</span>（または <span class="ui">⚡ 自動作成</span>）をやり直してください。<br>
       遅番の翌日に早番は入れられない（休息時間が足りない）ため、休みのあとに勤務が何日か続く人は「早番→遅番」の順になります。勤務が続く日数が長い人や、早番・遅番に入れる人が少ない施設では、早番の連続が残ることがあります。残った数はメッセージに表示されるので、気になるところは手で調整してください。</details>
+    <details><summary>急な欠勤で「案が見つかりませんでした」と出る</summary>
+      勤務のルール（休息時間・明けの翌日の休み・連勤の上限・NG・曜日固定・夜勤できる職種など）を守ったまま、3人までの変更では埋められなかったという意味です。職員の少ない施設や、夜勤のできる人が少ない日によく起こります。残業・応援・管理者の勤務など、ほかの方法で調整してください。<br>
+      「この人を除いて探し直す」で多くの人を除いている場合は、<span class="ui">元に戻す</span> を押すと案が出ることがあります。</details>
     <details><summary>早日・日遅のない施設で使いたい</summary>
       <span class="ui">📊 人数設定</span> の「足りない日は早日・日遅で補う」のチェックを外してください。自動作成で早日・日遅が入らなくなります。ユニットを使っている場合は、ユニットごとに設定します。</details>
     <details><summary>職員数が多い（20〜30名以上）と、日によって出勤人数がばらつく</summary>
@@ -506,7 +542,7 @@
   </main>
 </div>
 
-<footer>シフト作成アプリ 取扱説明書（試験運用版 v.22 対応）　<a href="index.html">アプリを開く</a></footer>
+<footer>シフト作成アプリ 取扱説明書（試験運用版 v.24 対応）　<a href="index.html">アプリを開く</a></footer>
 <a class="backtop" href="#top">↑ 目次へ</a>
 </body>
 </html>
