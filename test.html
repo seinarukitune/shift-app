@@ -13,7 +13,7 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-LHUCUc9EtfvaLkEM3qTBXxmAmRMQnNEXYZJIZWVIBoM=' https://cdn.tailwindcss.com https://unpkg.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-B6mcHfM8q6Rn86ooPZzjrQp+3d+PKEh2vffnqvNzgo0=' https://cdn.tailwindcss.com https://unpkg.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>シフト作成アプリ</title>
@@ -149,6 +149,12 @@ const DEFAULT_QUALIFICATIONS = ["介護福祉士", "実務者研修", "初任者
 const CONTACT_EMAIL = "kaigo.app.lab@gmail.com";
 const CONTACT_TYPES = ["ご質問", "不具合の報告", "ご意見・ご要望", "その他"];
 const CHANGELOG = [
+  { version: "v.24.3", date: "2026-12-23", items: [
+    "希望休（×）を多く入れている職員の公休が、自動作成のあと規定の数を超えることがある問題を直しました。夜勤明けの翌日は休みになるため、その分が上乗せされていました。×の日の前に夜勤明けが来るように夜勤を割り振り、公休が規定の数に収まるようにします。",
+    "作成済みの表でもう一度自動作成したとき、前の公休が残って公休が増えることがある問題を直しました。規定より多い公休は日勤に戻します（ロックした×・希望休・夜勤明けの翌日の休みは動かしません）。",
+    "出勤できる人が少ない日に早番が空くことがある問題を改善しました。休み明けから早番を続けて入れることで、休息時間を守ったまま早番を置きます。希望休の多い月は、早番・夕方の人数と連勤の長さも見て夜勤を割り振ります。",
+    "どうしても公休が規定の数を超える人がいるときは、自動作成のあとに名前と日数を表示します。"
+  ] },
   { version: "v.24.2", date: "2026-12-23", items: [
     "常勤の公休数を、その月だけ職員ごとに変えられるようにしました。職員設定の「公休数（〇月だけ）」に日数を入れると、自動作成もその日数で公休を入れます。空欄の人は、今までどおり画面上部の公休日数になります。",
     "入力した日数はその月にだけ使われ、ほかの月には影響しません。個別にした人は、シフト表の「休」に「実際の数/設定した数」を出し、画面上部に「個別〇名」と表示します。「全員を元に戻す」でまとめて取り消せます。",
@@ -2256,6 +2262,9 @@ function App() {
         const isNightEndType = cur === SHIFT_TYPES.NIGHT_END;
         if ((isDayType || isNightType || isNightEndType) && !isCellLocked(s.id, d, cleanSchedule)) {
           cleanSchedule[s.id][d] = SHIFT_TYPES.NONE;
+          if (isNightEndType && !s._guest && d + 1 <= daysInMonth && cleanSchedule[s.id][d + 1] === SHIFT_TYPES.OFF && !isCellLocked(s.id, d + 1, cleanSchedule)) {
+            cleanSchedule[s.id][d + 1] = SHIFT_TYPES.NONE;
+          }
         }
       }
     });
@@ -2341,17 +2350,39 @@ function App() {
       });
       return deficit;
     };
-    const VIO = { qual: 5e3, ng: 1e3, pair: 800, dayfill: 300, prev2: 200, recent6: 200, nextnext: 150, target: 120 };
+    const VIO = { qual: 5e3, ng: 1e3, pair: 800, offover: 600, dayfill: 300, prev2: 200, recent6: 200, nextnext: 150, target: 120 };
     const VIO_LABELS = {
       qual: "必須職種のいない夜勤",
       ng: "NG指定の夜勤",
       pair: "禁止ペアの同日夜勤",
+      offover: "公休が規定の数より多くなる日数",
       prev2: "前々日が夜勤",
       recent6: "直近6日で夜勤2回以上",
       nextnext: "翌々日の制約違反",
       dayfill: "日勤人数の充足不足",
       target: "夜勤回数の目標未達"
     };
+    const offLimitOf = {};
+    groupNight.forEach((s) => {
+      offLimitOf[s.id] = s._guest || usesHoursRule(s) && !hasMonthOff(s) ? Infinity : getTargetOffDays(s, cleanSchedule);
+    });
+    const offOverOf = (s, sched) => {
+      const limit = offLimitOf[s.id];
+      if (limit === Infinity) return 0;
+      const row = sched[s.id];
+      let n = 0;
+      for (let d = 1; d <= daysInMonth; d++) {
+        const v = row[d];
+        if (v === SHIFT_TYPES.OFF) n++;
+        else if (v === SHIFT_TYPES.NONE && getShiftSafe(s.id, d - 1, sched) === SHIFT_TYPES.NIGHT_END && !isCellLocked(s.id, d, sched)) n++;
+      }
+      return Math.max(0, n - limit);
+    };
+    const offOverBase = {};
+    groupNight.forEach((s) => {
+      offOverBase[s.id] = offOverOf(s, cleanSchedule);
+    });
+    const offOverTotal = (sched) => groupNight.reduce((a, s) => a + Math.max(0, offOverOf(s, sched) - offOverBase[s.id]), 0);
     const isAbsoluteHard = (s, d, sched) => {
       if (sched[s.id][d] !== SHIFT_TYPES.NONE) return false;
       if (isCellLocked(s.id, d, sched)) return false;
@@ -2498,7 +2529,15 @@ function App() {
         const keys = /* @__PURE__ */ new Map();
         cands.forEach((s) => {
           const t = typeof nightTargets[s.id] === "number" && nightTargets[s.id] > 0 ? nightTargets[s.id] : averageTarget;
+          const overBefore = offOverOf(s, sched);
+          const rowKeep = sched[s.id];
+          sched[s.id] = { ...rowKeep };
+          applyNight(s, d, sched);
+          const overAdd = offOverOf(s, sched) - overBefore;
+          sched[s.id] = rowKeep;
           keys.set(s.id, {
+            // この夜勤で、公休が規定の数を超えてしまう日数
+            over: overAdd,
             // 夜勤は当日だけでなく翌日(明け)・翌々日(休養)も人を拘束する。
             // その3日で朝ピークの下限(必要数-1)を割る人を最優先で避ける。
             floor: floorDeficitAfterNight(s, d, sched),
@@ -2509,6 +2548,7 @@ function App() {
         cands.sort((a, b) => {
           const ka = keys.get(a.id), kb = keys.get(b.id);
           if (Math.abs(ka.floor - kb.floor) > 1e-9) return ka.floor - kb.floor;
+          if (ka.over !== kb.over) return ka.over - kb.over;
           if (Math.abs(ka.ratio - kb.ratio) > 1e-9) return ka.ratio - kb.ratio;
           if (ka.soft !== kb.soft) return ka.soft - kb.soft;
           return tieKey(a.id, d) - tieKey(b.id, d);
@@ -2680,7 +2720,7 @@ function App() {
       const explicitMismatch = (sc) => groupNight.reduce((sum, s) => hasTarget(s) ? sum + Math.abs(countFor(s, sc) - nightTargets[s.id]) : sum, 0);
       const softCounts = (sc) => {
         const ev2 = evaluate(sc);
-        return ev2.cat.qual + ev2.cat.ng + ev2.cat.pair + ev2.cat.prev2 + ev2.cat.recent6 + ev2.cat.nextnext + ev2.cat.dayfill;
+        return ev2.cat.qual + ev2.cat.ng + ev2.cat.pair + ev2.cat.offover + ev2.cat.prev2 + ev2.cat.recent6 + ev2.cat.nextnext + ev2.cat.dayfill;
       };
       let best2 = JSON.parse(JSON.stringify(sched));
       let bestMismatch = explicitMismatch(best2);
@@ -2756,7 +2796,7 @@ function App() {
         unfilled += short;
       }
       const qualShortDays = qualShortDaysOf(sched);
-      const cat = { qual: qualShortDays.length, ng: 0, pair: 0, prev2: 0, recent6: 0, nextnext: 0, dayfill: 0, target: 0 };
+      const cat = { qual: qualShortDays.length, ng: 0, pair: 0, offover: offOverTotal(sched), prev2: 0, recent6: 0, nextnext: 0, dayfill: 0, target: 0 };
       for (let d = 1; d <= daysInMonth; d++) {
         groupNight.forEach((s) => {
           if (sched[s.id][d] === SHIFT_TYPES.NIGHT) {
@@ -2786,7 +2826,7 @@ function App() {
           targetMismatches.push({ name: s.name, target: t, actual: c });
         }
       });
-      const softTotal = cat.qual * VIO.qual + cat.ng * VIO.ng + cat.pair * VIO.pair + cat.prev2 * VIO.prev2 + cat.recent6 * VIO.recent6 + cat.nextnext * VIO.nextnext + cat.dayfill * VIO.dayfill + cat.target * VIO.target;
+      const softTotal = cat.qual * VIO.qual + cat.ng * VIO.ng + cat.pair * VIO.pair + cat.offover * VIO.offover + cat.prev2 * VIO.prev2 + cat.recent6 * VIO.recent6 + cat.nextnext * VIO.nextnext + cat.dayfill * VIO.dayfill + cat.target * VIO.target;
       const score = unfilled * 1e8 + softTotal + balance;
       return { unfilled, shortageByDay, cat, softTotal, balance, targetMismatches, score, qualShortDays };
     };
@@ -2843,8 +2883,11 @@ function App() {
     let best = null;
     let variantExhausted = false;
     const retryPool = [];
+    let altPool = [];
     if (!isRetry) {
-      best = runSearch(0).best;
+      const r0 = runSearch(0);
+      best = r0.best;
+      altPool = r0.alts;
     } else {
       const seenSig = /* @__PURE__ */ new Set();
       const SEARCH_DEADLINE = DEADLINE - 2e3;
@@ -2965,14 +3008,129 @@ function App() {
         }
       });
     };
+    const slotLackOf = (sched, only) => (only ? [only] : days).reduce((a, d) => {
+      const need = Math.ceil(getEarlyTargetForDay(calendar[d - 1].day)) + Math.ceil(eveningTarget);
+      if (need <= 0) return a;
+      const cnt = staffData.filter((st) => {
+        if (st.group === "C") return false;
+        const v = sched[st.id][d];
+        if ([SHIFT_TYPES.DAY, SHIFT_TYPES.EARLY, SHIFT_TYPES.EARLY_DAY, SHIFT_TYPES.LATE, SHIFT_TYPES.DAY_LATE].includes(v)) return true;
+        if (v !== SHIFT_TYPES.NONE || isCellLocked(st.id, d, sched)) return false;
+        const pv = getShiftSafe(st.id, d - 1, sched);
+        return pv !== SHIFT_TYPES.NIGHT && pv !== SHIFT_TYPES.NIGHT_END;
+      }).length;
+      const lack = Math.max(0, need + 1 - cnt);
+      return a + lack * lack;
+    }, 0);
+    const floorLackOf = (sched) => days.reduce((a, X) => a + Math.max(0, getMorningTargetForDay(X, calendar[X - 1].day) - 1 - dayFloorAvail(X, sched)), 0);
+    const runLackOfStaff = (s, sched) => {
+      const limit = offLimitOf[s.id];
+      if (limit === Infinity) return 0;
+      const unit = getMaxRun(s) + 1;
+      let offs = 0, len = 0, need = 0;
+      for (let d = 1; d <= daysInMonth + 1; d++) {
+        const v = d <= daysInMonth ? sched[s.id][d] : SHIFT_TYPES.OFF;
+        const forced = v === SHIFT_TYPES.NONE && getShiftSafe(s.id, d - 1, sched) === SHIFT_TYPES.NIGHT_END && !isCellLocked(s.id, d, sched);
+        if (forced || [SHIFT_TYPES.OFF, SHIFT_TYPES.PAID, SHIFT_TYPES.REFRESH, SHIFT_TYPES.ABSENT].includes(v)) {
+          if (d <= daysInMonth && (forced || v === SHIFT_TYPES.OFF)) offs++;
+          need += Math.floor(len / unit);
+          len = 0;
+        } else len++;
+      }
+      return Math.max(0, need - Math.max(0, limit - offs));
+    };
+    const runLackOf = (sched) => groupNight.reduce((a, s) => a + runLackOfStaff(s, sched), 0);
+    const rankOf = (sched, e) => e.score + slotLackOf(sched) * 150 + runLackOf(sched) * 200 + floorLackOf(sched) * 100;
+    const offTight = groupNight.some((s) => offLimitOf[s.id] !== Infinity && Object.values(cleanSchedule[s.id]).filter((v) => v === SHIFT_TYPES.OFF).length + Math.floor(averageTarget) > offLimitOf[s.id]);
+    const fixOffOver = (sched) => {
+      if (offOverTotal(sched) === 0 && !(offTight && slotLackOf(sched) + runLackOf(sched) > 0)) return;
+      const until = Date.now() + (isRetry ? 300 : 900);
+      const PHASES = offTight ? ["off", "slot", "run"] : ["off"];
+      const measure = { off: offOverTotal, slot: slotLackOf, run: runLackOf };
+      let pi = 0;
+      const movable = (s, sc) => days.filter((d) => sc[s.id][d] === SHIFT_TYPES.NIGHT && !isCellLocked(s.id, d, sc));
+      let cur = evaluate(sched);
+      let curFloor = floorLackOf(sched);
+      let curRank = rankOf(sched, cur);
+      for (let guard = 0; guard < 40 && Date.now() < until; guard++) {
+        while (pi < PHASES.length && measure[PHASES[pi]](sched) === 0) pi++;
+        if (pi >= PHASES.length) break;
+        const phase = PHASES[pi];
+        const total = offOverTotal(sched);
+        const now = measure[phase](sched);
+        const givers = groupNight.filter((s) => !s._guest && (phase === "slot" || (phase === "off" ? offOverOf(s, sched) > offOverBase[s.id] : runLackOfStaff(s, sched) > 0)));
+        const lackDays = phase !== "slot" ? null : new Set(days.filter((X) => slotLackOf(sched, X) > 0).flatMap((X) => [X - 2, X - 1, X]));
+        let best2 = null;
+        const consider = (rows) => {
+          const keep = {};
+          Object.keys(rows).forEach((id) => {
+            keep[id] = sched[id];
+            sched[id] = rows[id];
+          });
+          if (offOverTotal(sched) <= total && measure[phase](sched) < now) {
+            const e = evaluate(sched);
+            const f = floorLackOf(sched);
+            const r = rankOf(sched, e);
+            if (e.unfilled <= cur.unfilled && e.cat.ng <= cur.cat.ng && e.cat.pair <= cur.cat.pair && e.cat.qual <= cur.cat.qual && f <= curFloor + 1e-9 && r < curRank && (!best2 || r < best2.rank)) best2 = { rows, ev: e, floor: f, rank: r };
+          }
+          Object.keys(keep).forEach((id) => {
+            sched[id] = keep[id];
+          });
+        };
+        for (const s of givers) {
+          for (const d of movable(s, sched)) {
+            if (lackDays && !lackDays.has(d)) continue;
+            for (const t of groupNight) {
+              if (t._guest || t.id === s.id || Date.now() > until) continue;
+              const rowS = sched[s.id], rowT = sched[t.id];
+              sched[s.id] = { ...rowS };
+              sched[t.id] = { ...rowT };
+              if (removeNight(s, d, sched) && isFeasible(t, d, sched, false)) {
+                applyNight(t, d, sched);
+                const gaveS = sched[s.id], gaveT = sched[t.id];
+                const giveBack = movable(t, sched).filter((e) => e !== d);
+                sched[s.id] = rowS;
+                sched[t.id] = rowT;
+                consider({ [s.id]: gaveS, [t.id]: gaveT });
+                for (const e of giveBack) {
+                  sched[s.id] = { ...gaveS };
+                  sched[t.id] = { ...gaveT };
+                  let rows = null;
+                  if (removeNight(t, e, sched) && isFeasible(s, e, sched, false)) {
+                    applyNight(s, e, sched);
+                    rows = { [s.id]: sched[s.id], [t.id]: sched[t.id] };
+                  }
+                  sched[s.id] = rowS;
+                  sched[t.id] = rowT;
+                  if (rows) consider(rows);
+                }
+              }
+              sched[s.id] = rowS;
+              sched[t.id] = rowT;
+            }
+          }
+        }
+        if (!best2) {
+          pi++;
+          continue;
+        }
+        Object.keys(best2.rows).forEach((id) => {
+          sched[id] = best2.rows[id];
+        });
+        cur = best2.ev;
+        curFloor = best2.floor;
+        curRank = best2.rank;
+      }
+    };
     const finalize = (sched) => {
       repairDayFloor(sched);
       fixOverTargetAfterRepair(sched);
+      fixOffOver(sched);
       return evaluate(sched);
     };
     const SOFT_TOLERANCE = 400;
     const blRef = nightBaselineRef.current;
-    const acceptable = (e) => !blRef || e.cat.target <= blRef.target && (e.cat.qual || 0) <= (blRef.qual || 0) && e.cat.ng <= blRef.ng && e.cat.pair <= blRef.pair && e.softTotal <= blRef.softTotal + SOFT_TOLERANCE;
+    const acceptable = (e) => !blRef || e.cat.target <= blRef.target && (e.cat.qual || 0) <= (blRef.qual || 0) && e.cat.ng <= blRef.ng && e.cat.pair <= blRef.pair && e.cat.offover <= (blRef.offover || 0) && e.softTotal <= blRef.softTotal + SOFT_TOLERANCE;
     if (isRetry) {
       const atLeastAsGood = acceptable;
       let chosen = null;
@@ -2995,7 +3153,20 @@ function App() {
         variantExhausted = true;
       }
     } else if (best) {
-      best.ev = finalize(best.sched);
+      const cands = [best];
+      if (offTight && best.ev.unfilled === 0) {
+        const sig0 = nightSignature(best.sched);
+        altPool.filter((x) => x.sig !== sig0).map((x) => ({ x, r: rankOf(x.sched, x.ev) })).sort((p, q) => p.r - q.r).slice(0, 7).forEach(({ x }) => cands.push({ sched: x.sched, ev: x.ev }));
+      }
+      const until = Date.now() + 1500;
+      let top = null;
+      cands.forEach((c, i) => {
+        if (i > 0 && Date.now() > until) return;
+        c.ev = finalize(c.sched);
+        const r = cands.length > 1 ? rankOf(c.sched, c.ev) : 0;
+        if (!top || r < top.r) top = { c, r };
+      });
+      best = top.c;
     }
     if (best && qualActive && best.ev.unfilled > 0) {
       qualRelax = true;
@@ -3080,6 +3251,7 @@ function App() {
         qual: ev.cat.qual,
         ng: ev.cat.ng,
         pair: ev.cat.pair,
+        offover: ev.cat.offover,
         softTotal: ev.softTotal
       };
     }
@@ -3109,6 +3281,18 @@ function App() {
       setMessage({ text: `Step 2: ${isRetry ? `別パターン(${nightVariantRef.current})で` : ""}全枠を充足しました（夜勤人数・ロックは厳守）。soft条件（均等性ほか）の違反が残っています。下記の内訳をご確認ください。`, type: "success" });
     }
   };
+  const offOverNote = (sched) => {
+    const list = [];
+    staffData.forEach((st) => {
+      var _a2;
+      if (st._guest) return;
+      let n = 0;
+      for (let d = 1; d <= daysInMonth; d++) if (((_a2 = sched[st.id]) == null ? void 0 : _a2[d]) === SHIFT_TYPES.OFF) n++;
+      const t = getTargetOffDays(st, sched);
+      if (n > t) list.push(`${st.name}(${n}日/規定${t}日)`);
+    });
+    return list.length === 0 ? "" : `公休が規定の数より多い人 → ${list.join("、")}。入力済みの×や曜日固定、夜勤明けの翌日の休み、連勤上限のために減らせない分です。`;
+  };
   const autoFillDayShiftsAndAdjust = () => {
     saveHistory();
     const newSchedule = applyWeekdayPattern(JSON.parse(JSON.stringify(schedule)));
@@ -3123,6 +3307,7 @@ function App() {
               newSchedule[staff.id][d + 1] = SHIFT_TYPES.NIGHT_END;
             }
           }
+          if (d + 1 <= daysInMonth && isCellLocked(staff.id, d + 1, newSchedule) && [SHIFT_TYPES.OFF, SHIFT_TYPES.PAID, SHIFT_TYPES.REFRESH, SHIFT_TYPES.ABSENT].includes(newSchedule[staff.id][d + 1])) continue;
           if (d + 2 <= daysInMonth && !isCellLocked(staff.id, d + 2, newSchedule)) {
             const nextNext = newSchedule[staff.id][d + 2];
             if (nextNext === SHIFT_TYPES.NIGHT) continue;
@@ -3242,6 +3427,30 @@ function App() {
       if (needEarly && needEve && (/* @__PURE__ */ new Set([...E, ...L])).size < 2) return false;
       return true;
     };
+    staffData.forEach((staff) => {
+      if (staff._guest) return;
+      const offDaysOf = () => calendar.map((c) => c.date).filter((d) => newSchedule[staff.id][d] === SHIFT_TYPES.OFF);
+      let extra = offDaysOf().length - getTargetOffDays(staff, newSchedule);
+      while (extra > 0) {
+        let best = null;
+        offDaysOf().forEach((d) => {
+          if (isCellLocked(staff.id, d, newSchedule) || isNg(staff.id, d, SHIFT_TYPES.DAY)) return;
+          const pv = getShiftSafe(staff.id, d - 1, newSchedule);
+          if (pv === SHIFT_TYPES.NIGHT_END || pv === SHIFT_TYPES.NIGHT) return;
+          let supply = 0;
+          staffData.forEach((x) => {
+            const v = newSchedule[x.id][d];
+            if (v === SHIFT_TYPES.NONE || MORNING_PRESENT_SHIFTS.includes(v)) supply += headWeight(x);
+          });
+          const run = calcConsecutiveDetail(staff.id, d, newSchedule).total;
+          const score = getMorningTargetForDay(d, calendar[d - 1].day) - supply - Math.max(0, run - getMaxRun(staff)) * 3;
+          if (!best || score > best.score) best = { d, score };
+        });
+        if (!best) break;
+        newSchedule[staff.id][best.d] = SHIFT_TYPES.NONE;
+        extra--;
+      }
+    });
     const neededOffs = {};
     staffData.forEach((staff) => {
       let currentOffs = 0;
@@ -3830,13 +4039,14 @@ function App() {
       });
     }
     const hourText = hourNotes.length > 0 ? `勤務時間が目標に合わない職員 → ${hourNotes.join("、")}。希望休・夜勤の回数を見直すか、手で調整してください。` : "";
+    const overText = offOverNote(newSchedule);
     if (runCapNotes.length > 0) {
       setMessage({
         text: `Step 3: 展開・公休・日勤・均しを完了しました。連勤上限のため次の職員は公休が設定日数より多くなっています → ${runCapNotes.join("、")}。連勤上限を緩めるか公休数の設定を見直すと解消します。次は「早遅」の配置です。${hourText}`,
         type: "info"
       });
     } else {
-      setMessage({ text: "Step 3: 展開・公休・日勤・均しを一括で完了しました。次は「早遅」の配置です。" + hourText, type: hourText ? "info" : "success" });
+      setMessage({ text: "Step 3: 展開・公休・日勤・均しを一括で完了しました。次は「早遅」の配置です。" + overText + hourText, type: overText || hourText ? "info" : "success" });
     }
   };
   const finishZeroDayShifts = (sched) => {
@@ -4445,6 +4655,60 @@ function App() {
             if (!canExtend(st.id, SHIFT_TYPES.EARLY)) continue;
             newSchedule[st.id][d] = SHIFT_TYPES.DAY_LATE;
             break;
+          }
+        }
+      }
+    }
+    {
+      const N = SHIFT_TYPES;
+      const at = (sid, k) => k < 1 || k > daysInMonth ? k < 1 ? getShiftSafe(sid, k, newSchedule) : N.OFF : newSchedule[sid][k];
+      const earlyOn = (k) => staffData.reduce((a, st) => a + ([N.EARLY, N.EARLY_DAY].includes(newSchedule[st.id][k]) ? 1 : 0), 0);
+      const eveningOn = (k) => staffData.reduce((a, st) => a + ([N.LATE, N.DAY_LATE].includes(newSchedule[st.id][k]) ? headWeight(st) : 0), 0);
+      const canTouch = (st, k) => !st._guest && st.group !== "C" && !isCellLocked(st.id, k, newSchedule);
+      const chainFor = (st, d) => {
+        if (!canTouch(st, d) || isNg(st.id, d, N.EARLY) || !restOk(N.EARLY, at(st.id, d + 1))) return null;
+        const ds = [d];
+        for (let k = d - 1; !restOk(at(st.id, k), N.EARLY); k--) {
+          if (k < 1 || ds.length > 3 || newSchedule[st.id][k] !== N.DAY || !canTouch(st, k) || isNg(st.id, k, N.EARLY)) return null;
+          ds.push(k);
+        }
+        return ds;
+      };
+      const setChain = (st, ds, d) => {
+        ds.forEach((k) => {
+          newSchedule[st.id][k] = N.EARLY;
+        });
+        ds.filter((k) => k !== d).forEach((k) => {
+          if (earlyOn(k) <= getEarlyTargetForDay(calendar[k - 1].day)) return;
+          const x = staffData.find((o) => o.id !== st.id && canTouch(o, k) && newSchedule[o.id][k] === N.EARLY && !isNg(o.id, k, N.DAY) && restOk(N.DAY, at(o.id, k + 1)));
+          if (x) newSchedule[x.id][k] = N.DAY;
+        });
+      };
+      const lateOk = (st, d) => canTouch(st, d) && !isNg(st.id, d, N.DAY_LATE) && restOk(at(st.id, d - 1), N.DAY_LATE) && restOk(N.DAY_LATE, at(st.id, d + 1));
+      const shortest = (list) => list.filter((o) => o.ds).sort((a, b) => a.ds.length - b.ds.length)[0];
+      for (let d = 1; d <= daysInMonth; d++) {
+        const needE = getEarlyTargetForDay(calendar[d - 1].day);
+        const onDay = staffData.filter((st) => newSchedule[st.id][d] === N.DAY);
+        if (earlyOn(d) < needE) {
+          const a = shortest(onDay.map((st) => ({ st, ds: chainFor(st, d) })));
+          if (a) {
+            setChain(a.st, a.ds, d);
+            continue;
+          }
+          if (useExtShifts) {
+            const late = staffData.filter((st) => newSchedule[st.id][d] === N.DAY_LATE);
+            const b = shortest(late.map((st) => ({ st, ds: chainFor(st, d), r: onDay.find((o) => lateOk(o, d)) })).filter((o) => o.r));
+            if (b) {
+              newSchedule[b.r.id][d] = N.DAY_LATE;
+              setChain(b.st, b.ds, d);
+            }
+          }
+        } else if (useExtShifts && eveningOn(d) < eveningTarget) {
+          const e = staffData.find((st) => newSchedule[st.id][d] === N.EARLY && lateOk(st, d));
+          const c = e && shortest(onDay.map((st) => ({ st, ds: chainFor(st, d) })));
+          if (c) {
+            newSchedule[e.id][d] = N.DAY_LATE;
+            setChain(c.st, c.ds, d);
           }
         }
       }
@@ -5896,10 +6160,11 @@ function App() {
       } else {
         setDemoRun(0);
         if (!(nightViolations && nightViolations.hardFail)) {
+          const overText = offOverNote(schedule);
           setMessage((m) => {
             const note = m && typeof m.text === "string" && m.text.startsWith("Step 4:") ? m.text.split("。").slice(2).join("。") : "";
             const how = mobileUI ? "マスをタップすると手で修正できます。" : "マスをクリックすると手で修正できます。「🔄 再早遅」で早番・遅番の別パターンも作れます。";
-            return { text: `✅ 自動作成が完了しました（ステップ1〜4）。${how}${note}`, type: "success" };
+            return { text: `✅ 自動作成が完了しました（ステップ1〜4）。${how}${overText}${note}`, type: overText ? "info" : "success" };
           });
         }
       }
