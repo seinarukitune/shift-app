@@ -13,7 +13,7 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-nhiGxtwrVewwYI1LR7QHjsviZLIp+aCvZmiv5pevbp4=' https://cdn.tailwindcss.com https://unpkg.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-LHUCUc9EtfvaLkEM3qTBXxmAmRMQnNEXYZJIZWVIBoM=' https://cdn.tailwindcss.com https://unpkg.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>シフト作成アプリ</title>
@@ -149,6 +149,11 @@ const DEFAULT_QUALIFICATIONS = ["介護福祉士", "実務者研修", "初任者
 const CONTACT_EMAIL = "kaigo.app.lab@gmail.com";
 const CONTACT_TYPES = ["ご質問", "不具合の報告", "ご意見・ご要望", "その他"];
 const CHANGELOG = [
+  { version: "v.24.2", date: "2026-12-23", items: [
+    "常勤の公休数を、その月だけ職員ごとに変えられるようにしました。職員設定の「公休数（〇月だけ）」に日数を入れると、自動作成もその日数で公休を入れます。空欄の人は、今までどおり画面上部の公休日数になります。",
+    "入力した日数はその月にだけ使われ、ほかの月には影響しません。個別にした人は、シフト表の「休」に「実際の数/設定した数」を出し、画面上部に「個別〇名」と表示します。「全員を元に戻す」でまとめて取り消せます。",
+    "公休が少ない職員に、長い連勤（5連勤以上）ができることがある問題を改善しました。公休の数は変えずに、4連勤を超えた部分の途中へ休みを移します（夜勤や希望休の都合で残ることがあります）。"
+  ] },
   { version: "v.24.1", date: "2026-12-15", items: [
     "【ベータ版】「🚑 急な欠勤」で夜勤を代わってもらう案のとき、明けの翌日を休みにするため、代わりの人の公休が規定の数より多くなることがありました。公休の日を1日出勤にする「公休の数を合わせるための出勤」を案に入れ、公休が規定の数になるようにしました。出勤できる日が見つからないときは「公休が多くなる」と表示します。"
   ] },
@@ -282,6 +287,7 @@ function App() {
   const [step, setStep] = useState(0);
   const [scheduleStep, setScheduleStep] = useState(0);
   const [requiredOffDays, setRequiredOffDays] = useState(8);
+  const [monthOffDays, setMonthOffDays] = useState({});
   const [allStaffData, setAllStaffData] = useState(() => {
     const saved = localStorage.getItem("staff_master_v1");
     if (saved) {
@@ -807,6 +813,7 @@ function App() {
       });
     });
     setFullSchedule(initialSchedule);
+    if (scope !== "unit") setMonthOffDays({});
     setHelpAssign({});
     unitMonthRef.current = {};
     setPrevMonthSchedule({});
@@ -935,6 +942,15 @@ function App() {
     setUnits(rest);
     setMessage({ text: `ユニットを削除しました。所属していた職員は「${to.name}」の所属になりました。`, type: "info" });
   };
+  const cleanMonthOff = (m) => {
+    const out = {};
+    if (!m || typeof m !== "object") return out;
+    Object.keys(m).forEach((id) => {
+      const n = m[id];
+      if (Number.isInteger(n) && n >= 0 && n <= 31) out[id] = n;
+    });
+    return out;
+  };
   const cleanHelpAssign = (h, ids = unitIds) => {
     const out = {};
     if (!h || typeof h !== "object") return out;
@@ -999,6 +1015,7 @@ function App() {
         setSpecificDayTargets(um.specificDayTargets || {});
         setSpecificMorningTargets(um.specificMorningTargets || {});
         if (parsed.requiredOffDays) setRequiredOffDays(parsed.requiredOffDays);
+        setMonthOffDays(cleanMonthOff(parsed.monthOffDays));
         if (um.nightShiftCount !== void 0) setNightShiftCount(um.nightShiftCount);
         setHistory([]);
         setMessage({ text: "保存されたデータを読み込みました。", type: "success" });
@@ -1016,10 +1033,10 @@ function App() {
         ...unitMonthRef.current,
         [activeUnit]: { step, scheduleStep, nightShiftCount, specificDayTargets, specificMorningTargets }
       };
-      const dataToSave = { schedule: fullSchedule, prevMonthSchedule, lockedCells, shiftRules, step, scheduleStep, prevMonthNightStaff, nightTargets: nightTargetsBase, requiredOffDays, nightShiftCount, specificDayTargets, specificMorningTargets, helpAssign, unitMonth: unitMonthRef.current };
+      const dataToSave = { schedule: fullSchedule, prevMonthSchedule, lockedCells, shiftRules, step, scheduleStep, prevMonthNightStaff, nightTargets: nightTargetsBase, requiredOffDays, monthOffDays, nightShiftCount, specificDayTargets, specificMorningTargets, helpAssign, unitMonth: unitMonthRef.current };
       localStorage.setItem(`shift_data_v17_${year}_${month}`, JSON.stringify(dataToSave));
     }
-  }, [fullSchedule, prevMonthSchedule, lockedCells, shiftRules, step, scheduleStep, prevMonthNightStaff, nightTargetsBase, year, month, requiredOffDays, nightShiftCount, specificDayTargets, specificMorningTargets, helpAssign, activeUnit]);
+  }, [fullSchedule, prevMonthSchedule, lockedCells, shiftRules, step, scheduleStep, prevMonthNightStaff, nightTargetsBase, year, month, requiredOffDays, monthOffDays, nightShiftCount, specificDayTargets, specificMorningTargets, helpAssign, activeUnit]);
   const getTargetForDay = (date, dayOfWeek) => {
     return specificDayTargets[date] !== void 0 ? specificDayTargets[date] : dayTargets[dayOfWeek];
   };
@@ -1714,6 +1731,15 @@ function App() {
     }
     handlePrevMonthNightSet(newIds);
   };
+  const handleMonthOffChange = (staffId, value) => {
+    const n = Math.min(daysInMonth, Math.max(0, Math.round(Number(value))));
+    setMonthOffDays((prev) => {
+      const next = { ...prev };
+      if (value === "" || !Number.isFinite(n)) delete next[staffId];
+      else next[staffId] = n;
+      return next;
+    });
+  };
   const handleTargetChange = (staffId, value) => {
     setNightTargets((prev) => ({
       ...prev,
@@ -1843,8 +1869,11 @@ function App() {
     n = Math.max(0, Math.min(n, flex - forced));
     return fixedOff + (flex - n);
   };
+  const hasMonthOff = (st) => !!st && !st.isCustomTime && monthOffDays[st.id] !== void 0;
+  const monthOffStaff = allStaffData.filter(hasMonthOff);
   const getTargetOffDays = (st, sched = schedule) => {
     if (!st) return requiredOffDays;
+    if (hasMonthOff(st)) return Math.min(daysInMonth, monthOffDays[st.id]);
     if (usesHoursRule(st)) return hoursTargetOffDays(st, sched);
     if (isFullyWeekdayFixed(st)) {
       let n = 0;
@@ -3641,6 +3670,99 @@ function App() {
       return moved;
     };
     balanceDayCounts();
+    const splitLongRuns = () => {
+      const tailRun = {};
+      staffData.forEach((st) => {
+        const pm = prevMonthSchedule[st.id];
+        let n = 0;
+        if (pm) for (let d = Object.keys(pm).length; d >= 1; d--) {
+          if (isWorkDay(pm[d])) n++;
+          else break;
+        }
+        tailRun[st.id] = n;
+      });
+      const excess = (st) => {
+        const lim = getMaxRun(st);
+        let run = tailRun[st.id], sum = 0;
+        for (let d = 1; d <= daysInMonth + 1; d++) {
+          if (d <= daysInMonth && isWorkDay(newSchedule[st.id][d])) {
+            run++;
+            continue;
+          }
+          if (run > lim) sum += (run - lim) * (run - lim);
+          run = 0;
+        }
+        return sum;
+      };
+      const members = staffData.filter((st) => !st._guest && newSchedule[st.id]);
+      const canOff = (st, d) => newSchedule[st.id][d] === SHIFT_TYPES.DAY && !isCellLocked(st.id, d, newSchedule) && !isNg(st.id, d, SHIFT_TYPES.OFF);
+      const canWork = (st, d) => {
+        if (newSchedule[st.id][d] !== SHIFT_TYPES.OFF || isCellLocked(st.id, d, newSchedule) || isNg(st.id, d, SHIFT_TYPES.DAY)) return false;
+        const p = getShiftSafe(st.id, d - 1, newSchedule);
+        if (p === SHIFT_TYPES.NIGHT || p === SHIFT_TYPES.NIGHT_END) return false;
+        return restOk(p, SHIFT_TYPES.DAY) && restOk(SHIFT_TYPES.DAY, getShiftSafe(st.id, d + 1, newSchedule));
+      };
+      const slack = (d) => getDayShiftCount(d, newSchedule) - getDayWorkTarget(d, calendar[d - 1].day);
+      const canLeave = (st, d) => {
+        const w = headWeight(st);
+        return getMorningSupply(d, newSchedule) - w >= getMorningTargetForDay(d, calendar[d - 1].day) && slack(d) - w >= -1 && (st.group === "C" || keepsEarlyEveningSlots(d, newSchedule, st.id));
+      };
+      const swap = (st, toOff, toWork) => {
+        newSchedule[st.id][toOff] = SHIFT_TYPES.OFF;
+        newSchedule[st.id][toWork] = SHIFT_TYPES.DAY;
+      };
+      const allDays = Array.from({ length: daysInMonth }, (_, i) => i + 1);
+      let moved = 0;
+      for (let pass = 0; pass < 40; pass++) {
+        let changed = false;
+        for (const st of members) {
+          const ex0 = excess(st);
+          if (ex0 === 0) continue;
+          const run0 = maxOffRunOf(st.id, newSchedule);
+          const offTo = allDays.filter((d) => canOff(st, d)), workTo = allDays.filter((d) => canWork(st, d));
+          const leaveOk = {}, sl = {};
+          offTo.forEach((d) => {
+            leaveOk[d] = canLeave(st, d);
+          });
+          [...offTo, ...workTo].forEach((d) => {
+            sl[d] = slack(d);
+          });
+          let best = null;
+          for (const a of offTo) for (const b of workTo) {
+            swap(st, a, b);
+            const gain = ex0 - excess(st);
+            const ok = gain > 0 && offRunOkAfter(st.id, run0, newSchedule);
+            const iso = ok ? countIsolatedOffs(st.id, newSchedule) : 0;
+            swap(st, b, a);
+            if (!ok) continue;
+            const base = gain * 100 - iso * 5;
+            if (leaveOk[a]) {
+              const sc = base + (sl[a] - sl[b]) * 10;
+              if (!best || sc > best.sc) best = { a, b, sc, mate: null };
+            }
+            for (const m of members) {
+              if (m.id === st.id || headWeight(m) !== headWeight(st) || m.group === "C" !== (st.group === "C")) continue;
+              if (!canWork(m, a) || !canOff(m, b)) continue;
+              const sc = base - 30;
+              if (best && sc <= best.sc) continue;
+              const mEx = excess(m), mRun = maxOffRunOf(m.id, newSchedule);
+              swap(m, b, a);
+              const mOk = excess(m) <= mEx && offRunOkAfter(m.id, mRun, newSchedule);
+              swap(m, a, b);
+              if (mOk) best = { a, b, sc, mate: m };
+            }
+          }
+          if (!best) continue;
+          swap(st, best.a, best.b);
+          if (best.mate) swap(best.mate, best.b, best.a);
+          moved++;
+          changed = true;
+        }
+        if (!changed) break;
+      }
+      return moved;
+    };
+    splitLongRuns();
     const ensureEveningCapable = () => {
       let made = 0;
       for (let d = 1; d < daysInMonth; d++) {
@@ -3701,7 +3823,7 @@ function App() {
     const hourNotes = [];
     if (offRule.mode === "hours") {
       staffData.forEach((staff) => {
-        if (staff._guest || !usesHoursRule(staff)) return;
+        if (staff._guest || !usesHoursRule(staff) || hasMonthOff(staff)) return;
         const h = monthHoursOf(staff.id, newSchedule);
         const t = monthHoursTarget(staff);
         if (t.how === "atLeast" ? h < t.hours - 1e-9 : h > t.hours + 1e-9) hourNotes.push(`${staff.name}(${fmtHours(h)}時間)`);
@@ -5714,6 +5836,7 @@ function App() {
     setUseExtShifts(true);
     setNightShiftCount(2);
     setRequiredOffDays(calcDefaultOffDays(year, month));
+    setMonthOffDays({});
     setFullSchedule(nextSchedule);
     setShiftRules(nextRules);
     setLockedCells(nextLocked);
@@ -6047,7 +6170,10 @@ function App() {
       if (loadDemoData()) {
         setDemoRun(-1);
       }
-    }, className: "w-full h-12 mb-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold shadow" }, "🧪 サンプルで自動作成を試す"), /* @__PURE__ */ React.createElement("div", { className: "text-[11px] font-bold text-gray-500 mb-1.5" }, "設定"), /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-4 gap-2 mb-3" }, item("👥", "職員設定", () => setIsStaffModalOpen(true)), item("📊", "人数設定", () => setIsDayTargetModalOpen(true)), item("⏰", "時間設定", () => setIsShiftTimeModalOpen(true)), item("🌙", "前月夜勤", () => setIsPrevNightModalOpen(true))), /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between bg-white border rounded-xl px-3 h-12 mb-3" }, /* @__PURE__ */ React.createElement("span", { className: "text-sm font-bold text-gray-700" }, "公休日数"), /* @__PURE__ */ React.createElement("div", { className: "flex items-center gap-2" }, /* @__PURE__ */ React.createElement("button", { onClick: () => setRequiredOffDays((n) => Math.max(0, n - 1)), className: "w-9 h-9 rounded-full border bg-gray-50 font-bold" }, "−"), /* @__PURE__ */ React.createElement("span", { className: "w-8 text-center font-bold text-lg" }, requiredOffDays), /* @__PURE__ */ React.createElement("button", { onClick: () => setRequiredOffDays((n) => n + 1), className: "w-9 h-9 rounded-full border bg-gray-50 font-bold" }, "＋"), /* @__PURE__ */ React.createElement("span", { className: "text-sm text-gray-500" }, "日"))), /* @__PURE__ */ React.createElement("div", { className: "text-[11px] font-bold text-gray-500 mb-1.5" }, "シフト表"), /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-4 gap-2 mb-3" }, item("🔒", "一括ロック", handleLockAll), item("🔓", "全解除", handleUnlockAll), item("💾", "CSV保存", downloadCSV), item("🖨️", "印刷", () => setIsPrintOpen(true)), item("🗑️", "リセット", () => {
+    }, className: "w-full h-12 mb-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold shadow" }, "🧪 サンプルで自動作成を試す"), /* @__PURE__ */ React.createElement("div", { className: "text-[11px] font-bold text-gray-500 mb-1.5" }, "設定"), /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-4 gap-2 mb-3" }, item("👥", "職員設定", () => setIsStaffModalOpen(true)), item("📊", "人数設定", () => setIsDayTargetModalOpen(true)), item("⏰", "時間設定", () => setIsShiftTimeModalOpen(true)), item("🌙", "前月夜勤", () => setIsPrevNightModalOpen(true))), /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between bg-white border rounded-xl px-3 h-12 mb-3" }, /* @__PURE__ */ React.createElement("span", { className: "text-sm font-bold text-gray-700" }, "公休日数"), /* @__PURE__ */ React.createElement("div", { className: "flex items-center gap-2" }, /* @__PURE__ */ React.createElement("button", { onClick: () => setRequiredOffDays((n) => Math.max(0, n - 1)), className: "w-9 h-9 rounded-full border bg-gray-50 font-bold" }, "−"), /* @__PURE__ */ React.createElement("span", { className: "w-8 text-center font-bold text-lg" }, requiredOffDays), /* @__PURE__ */ React.createElement("button", { onClick: () => setRequiredOffDays((n) => n + 1), className: "w-9 h-9 rounded-full border bg-gray-50 font-bold" }, "＋"), /* @__PURE__ */ React.createElement("span", { className: "text-sm text-gray-500" }, "日"))), monthOffStaff.length > 0 && /* @__PURE__ */ React.createElement("button", { onClick: () => {
+      setMMenuOpen(false);
+      setIsStaffModalOpen(true);
+    }, className: "w-full -mt-2 mb-3 text-left text-xs bg-amber-50 border border-amber-300 text-amber-900 rounded-lg px-3 py-2" }, month, "月だけ公休数を変えている人：", monthOffStaff.length, "名（職員設定で確認）"), /* @__PURE__ */ React.createElement("div", { className: "text-[11px] font-bold text-gray-500 mb-1.5" }, "シフト表"), /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-4 gap-2 mb-3" }, item("🔒", "一括ロック", handleLockAll), item("🔓", "全解除", handleUnlockAll), item("💾", "CSV保存", downloadCSV), item("🖨️", "印刷", () => setIsPrintOpen(true)), item("🗑️", "リセット", () => {
       if (confirm(multiUnit ? `${unitName(activeUnit)}のシフトを空にしますか？（他のユニットはそのままです）` : "この月のシフト表をリセットしますか？")) initializeSchedule("unit");
     }, "text-red-600")), /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-2 gap-2" }, /* @__PURE__ */ React.createElement("a", { href: "manual.html", target: "_blank", rel: "noopener", className: "h-11 rounded-xl border bg-white flex items-center justify-center text-sm font-bold text-gray-700" }, "📖 使い方"), /* @__PURE__ */ React.createElement("button", { onClick: () => {
       setMMenuOpen(false);
@@ -6155,7 +6281,17 @@ function App() {
       value: requiredOffDays,
       onChange: (e) => setRequiredOffDays(Number(e.target.value))
     }
-  ), /* @__PURE__ */ React.createElement("span", null, "日"), offRule.mode === "hours" && /* @__PURE__ */ React.createElement(
+  ), /* @__PURE__ */ React.createElement("span", null, "日"), monthOffStaff.length > 0 && /* @__PURE__ */ React.createElement(
+    "button",
+    {
+      onClick: () => setIsStaffModalOpen(true),
+      className: "ml-1 text-[10px] sm:text-xs bg-amber-300 text-slate-900 font-bold px-1.5 py-0.5 rounded whitespace-nowrap",
+      title: `${month}月だけ公休数を変えている人：${monthOffStaff.map((st) => `${st.name} ${monthOffDays[st.id]}日`).join("、")}（押すと職員設定を開きます）`
+    },
+    "個別",
+    monthOffStaff.length,
+    "名"
+  ), offRule.mode === "hours" && /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: () => setIsShiftTimeModalOpen(true),
@@ -6225,7 +6361,7 @@ function App() {
           var _a2;
           return (((_a2 = fullSchedule[staff.id]) == null ? void 0 : _a2[c.date]) || "") !== "";
         });
-        const bad = complete && (t.how === "atLeast" ? h < t.hours - 1e-9 : h > t.hours + 1e-9);
+        const bad = complete && !hasMonthOff(staff) && (t.how === "atLeast" ? h < t.hours - 1e-9 : h > t.hours + 1e-9);
         return /* @__PURE__ */ React.createElement(
           "span",
           {
@@ -6236,7 +6372,7 @@ function App() {
           "h"
         );
       })()))),
-      staff._guest ? /* @__PURE__ */ React.createElement("td", { colSpan: 5, className: "border text-center text-[9px] sm:text-[10px] text-orange-700 bg-orange-50" }, "応援") : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("td", { className: `border text-center font-mono text-[10px] sm:text-xs ${["A", "D"].includes(staff.group) && (isNightWarn || isTargetMismatch) ? "text-red-600 font-bold bg-red-50" : "text-gray-500"}` }, ["A", "D"].includes(staff.group) ? counts.night : "-"), /* @__PURE__ */ React.createElement("td", { className: `border text-center font-mono text-[10px] sm:text-xs ${!isOffOk ? "text-orange-600 font-bold bg-orange-50" : "text-green-600"}` }, /* @__PURE__ */ React.createElement("div", { className: "flex flex-col items-center justify-center" }, /* @__PURE__ */ React.createElement("span", null, counts.off), (usesHoursRule(staff) || isFullyWeekdayFixed(staff) || staff.isCustomTime && staff.customOffDays !== "" && staff.customOffDays !== void 0) && /* @__PURE__ */ React.createElement("span", { className: "text-[8px] text-gray-400 leading-none mt-[1px]" }, "/", targetOffDays))), /* @__PURE__ */ React.createElement("td", { className: "border text-center font-mono text-[10px] sm:text-xs text-yellow-600" }, counts.early > 0 ? counts.early : "-"), /* @__PURE__ */ React.createElement("td", { className: "border text-center font-mono text-[10px] sm:text-xs text-blue-600" }, counts.day > 0 ? counts.day : "-"), /* @__PURE__ */ React.createElement("td", { className: "border text-center font-mono text-[10px] sm:text-xs text-purple-600" }, counts.late > 0 ? counts.late : "-")),
+      staff._guest ? /* @__PURE__ */ React.createElement("td", { colSpan: 5, className: "border text-center text-[9px] sm:text-[10px] text-orange-700 bg-orange-50" }, "応援") : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("td", { className: `border text-center font-mono text-[10px] sm:text-xs ${["A", "D"].includes(staff.group) && (isNightWarn || isTargetMismatch) ? "text-red-600 font-bold bg-red-50" : "text-gray-500"}` }, ["A", "D"].includes(staff.group) ? counts.night : "-"), /* @__PURE__ */ React.createElement("td", { className: `border text-center font-mono text-[10px] sm:text-xs ${!isOffOk ? "text-orange-600 font-bold bg-orange-50" : "text-green-600"}` }, /* @__PURE__ */ React.createElement("div", { className: "flex flex-col items-center justify-center" }, /* @__PURE__ */ React.createElement("span", null, counts.off), hasMonthOff(staff) ? /* @__PURE__ */ React.createElement("span", { className: "text-[8px] text-amber-900 bg-amber-200 rounded px-0.5 font-bold leading-tight mt-[1px]", title: `${month}月だけの公休数：${targetOffDays}日（職員設定で変えられます）` }, "/", targetOffDays) : (usesHoursRule(staff) || isFullyWeekdayFixed(staff) || staff.isCustomTime && staff.customOffDays !== "" && staff.customOffDays !== void 0) && /* @__PURE__ */ React.createElement("span", { className: "text-[8px] text-gray-400 leading-none mt-[1px]" }, "/", targetOffDays))), /* @__PURE__ */ React.createElement("td", { className: "border text-center font-mono text-[10px] sm:text-xs text-yellow-600" }, counts.early > 0 ? counts.early : "-"), /* @__PURE__ */ React.createElement("td", { className: "border text-center font-mono text-[10px] sm:text-xs text-blue-600" }, counts.day > 0 ? counts.day : "-"), /* @__PURE__ */ React.createElement("td", { className: "border text-center font-mono text-[10px] sm:text-xs text-purple-600" }, counts.late > 0 ? counts.late : "-")),
       calendar.map((c) => {
         var _a2, _b, _c, _d, _e;
         const shift = ((_a2 = schedule[staff.id]) == null ? void 0 : _a2[c.date]) || "";
@@ -6732,7 +6868,7 @@ function App() {
   ), q))), activeNightQuals.length > 0 && (() => {
     const qualNight = staffData.filter((st) => ["A", "D"].includes(st.group) && isNightQualStaff(st));
     return /* @__PURE__ */ React.createElement("p", { className: `text-[11px] mb-4 p-1.5 rounded ${qualNight.length === 0 ? "bg-red-50 text-red-700" : "bg-blue-50 text-blue-800"}` }, qualNight.length === 0 ? `夜勤ができる職員（グループA・D）に${activeNightQuals.join("・")}がいません。職員設定で職種とグループを確認してください。` : `夜勤ができる${activeNightQuals.join("・")}：${qualNight.length}名（${qualNight.map((st) => st.name).join("、")}）。毎晩1名入るには、この人たちの夜勤の合計が月${daysInMonth}回以上必要です（1人あたり約${Math.ceil(daysInMonth / qualNight.length)}回）。`);
-  })(), activeNightQuals.length === 0 && /* @__PURE__ */ React.createElement("div", { className: "mb-4" }), /* @__PURE__ */ React.createElement("div", { className: "text-xs text-gray-500 mb-4 bg-gray-50 p-2 rounded" }, "※日勤設定は「均し処理」の移動基準や色分けに反映されます。", /* @__PURE__ */ React.createElement("br", null), "※夜勤設定は夜勤の自動配置人数に反映されます。"), /* @__PURE__ */ React.createElement("div", { className: "flex justify-end" }, /* @__PURE__ */ React.createElement("button", { onClick: () => setIsDayTargetModalOpen(false), className: "bg-blue-600 text-white px-4 py-2 rounded font-bold text-sm" }, "閉じる")))), isStaffModalOpen && /* @__PURE__ */ React.createElement("div", { className: "fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50", onClick: () => setIsStaffModalOpen(false) }, /* @__PURE__ */ React.createElement("div", { className: "bg-white rounded-lg p-4 w-11/12 max-w-5xl shadow-xl", onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React.createElement("h3", { className: "font-bold text-lg mb-3" }, "👥 職員設定"), /* @__PURE__ */ React.createElement("div", { className: "mb-3 border rounded p-2 bg-slate-50" }, /* @__PURE__ */ React.createElement("div", { className: "flex flex-wrap items-center gap-2" }, /* @__PURE__ */ React.createElement("span", { className: "text-sm font-bold text-gray-700" }, "ユニット"), units.map((u) => /* @__PURE__ */ React.createElement("span", { key: u.id, className: `inline-flex items-center gap-1 rounded border px-1.5 py-0.5 bg-white ${u.id === activeUnit && multiUnit ? "border-blue-400" : "border-gray-300"}` }, /* @__PURE__ */ React.createElement(
+  })(), activeNightQuals.length === 0 && /* @__PURE__ */ React.createElement("div", { className: "mb-4" }), /* @__PURE__ */ React.createElement("div", { className: "text-xs text-gray-500 mb-4 bg-gray-50 p-2 rounded" }, "※日勤設定は「均し処理」の移動基準や色分けに反映されます。", /* @__PURE__ */ React.createElement("br", null), "※夜勤設定は夜勤の自動配置人数に反映されます。"), /* @__PURE__ */ React.createElement("div", { className: "flex justify-end" }, /* @__PURE__ */ React.createElement("button", { onClick: () => setIsDayTargetModalOpen(false), className: "bg-blue-600 text-white px-4 py-2 rounded font-bold text-sm" }, "閉じる")))), isStaffModalOpen && /* @__PURE__ */ React.createElement("div", { className: "fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50", onClick: () => setIsStaffModalOpen(false) }, /* @__PURE__ */ React.createElement("div", { className: "bg-white rounded-lg p-4 w-11/12 max-w-5xl max-h-[96dvh] overflow-y-auto shadow-xl", onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React.createElement("h3", { className: "font-bold text-lg mb-3" }, "👥 職員設定"), /* @__PURE__ */ React.createElement("div", { className: "mb-3 border rounded p-2 bg-slate-50" }, /* @__PURE__ */ React.createElement("div", { className: "flex flex-wrap items-center gap-2" }, /* @__PURE__ */ React.createElement("span", { className: "text-sm font-bold text-gray-700" }, "ユニット"), units.map((u) => /* @__PURE__ */ React.createElement("span", { key: u.id, className: `inline-flex items-center gap-1 rounded border px-1.5 py-0.5 bg-white ${u.id === activeUnit && multiUnit ? "border-blue-400" : "border-gray-300"}` }, /* @__PURE__ */ React.createElement(
     "input",
     {
       type: "text",
@@ -6741,7 +6877,17 @@ function App() {
       className: "w-24 text-sm px-1 py-0.5 rounded border border-transparent hover:border-gray-200 focus:border-blue-300 outline-none",
       title: "クリックして名前を変えられます"
     }
-  ), /* @__PURE__ */ React.createElement("span", { className: "text-[10px] text-gray-400 whitespace-nowrap" }, allStaffData.filter((st) => unitOfStaff(st) === u.id).length, "名"), units.length > 1 && /* @__PURE__ */ React.createElement("button", { onClick: () => removeUnit(u.id), className: "text-red-500 hover:text-red-700 font-bold leading-none px-0.5", title: "このユニットを削除" }, "×"))), units.length < MAX_UNITS && /* @__PURE__ */ React.createElement("button", { onClick: addUnit, className: "bg-blue-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-blue-700 whitespace-nowrap" }, "+ ユニットを追加")), /* @__PURE__ */ React.createElement("p", { className: "text-[10px] text-gray-500 mt-1 leading-snug" }, multiUnit ? "職員ごとに所属ユニットを選びます。「〇〇へ応援可」にした職員は、🤝 応援で、そのユニットの人が足りない日に入ります。人数設定はユニットごとに分かれています。" : "2つ以上のユニット（最大3つ）のシフトを作るときは「+ ユニットを追加」を押してください。")), /* @__PURE__ */ React.createElement("div", { className: "max-h-[50dvh] overflow-auto mb-4 border rounded" }, /* @__PURE__ */ React.createElement("table", { className: "w-full text-sm min-w-[600px]" }, /* @__PURE__ */ React.createElement("thead", { className: "bg-gray-50 sticky top-0 z-10 shadow-sm" }, /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("th", { className: "p-2 text-left min-w-[100px]" }, "名前"), multiUnit && /* @__PURE__ */ React.createElement("th", { className: "p-2 text-left min-w-[150px]" }, "ユニット"), /* @__PURE__ */ React.createElement("th", { className: "p-2 text-left min-w-[110px]" }, "グループ"), /* @__PURE__ */ React.createElement("th", { className: "p-2 text-left min-w-[110px]" }, "職種"), /* @__PURE__ */ React.createElement("th", { className: "p-2 text-center whitespace-nowrap min-w-[80px]" }, "夜勤回数"), /* @__PURE__ */ React.createElement("th", { className: "p-2 text-center whitespace-nowrap min-w-[70px]" }, "ペア禁止"), /* @__PURE__ */ React.createElement("th", { className: "p-2 text-center whitespace-nowrap min-w-[140px]" }, "個別時間(非常勤等)"), /* @__PURE__ */ React.createElement("th", { className: "p-2 w-10" }))), /* @__PURE__ */ React.createElement("tbody", null, (multiUnit ? units.flatMap((u) => allStaffData.filter((st) => unitOfStaff(st) === u.id)) : allStaffData).map((s) => {
+  ), /* @__PURE__ */ React.createElement("span", { className: "text-[10px] text-gray-400 whitespace-nowrap" }, allStaffData.filter((st) => unitOfStaff(st) === u.id).length, "名"), units.length > 1 && /* @__PURE__ */ React.createElement("button", { onClick: () => removeUnit(u.id), className: "text-red-500 hover:text-red-700 font-bold leading-none px-0.5", title: "このユニットを削除" }, "×"))), units.length < MAX_UNITS && /* @__PURE__ */ React.createElement("button", { onClick: addUnit, className: "bg-blue-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-blue-700 whitespace-nowrap" }, "+ ユニットを追加")), /* @__PURE__ */ React.createElement("p", { className: "text-[10px] text-gray-500 mt-1 leading-snug" }, multiUnit ? "職員ごとに所属ユニットを選びます。「〇〇へ応援可」にした職員は、🤝 応援で、そのユニットの人が足りない日に入ります。人数設定はユニットごとに分かれています。" : "2つ以上のユニット（最大3つ）のシフトを作るときは「+ ユニットを追加」を押してください。")), /* @__PURE__ */ React.createElement("div", { className: `mb-3 border rounded p-2 ${monthOffStaff.length > 0 ? "bg-amber-50 border-amber-300" : "bg-slate-50"}` }, /* @__PURE__ */ React.createElement("div", { className: "flex flex-wrap items-center gap-x-3 gap-y-1" }, /* @__PURE__ */ React.createElement("span", { className: "text-sm font-bold text-gray-700" }, "公休数（", month, "月だけ）"), monthOffStaff.length > 0 && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { className: "text-xs font-bold text-amber-900" }, "変えている人：", monthOffStaff.length, "名"), /* @__PURE__ */ React.createElement(
+    "button",
+    {
+      onClick: () => {
+        if (confirm(`${month}月だけの公休数を、全員分取り消しますか？
+（${monthOffStaff.map((st) => `${st.name} ${monthOffDays[st.id]}日`).join("、")}）`)) setMonthOffDays({});
+      },
+      className: "text-xs px-2 py-0.5 rounded border border-amber-400 bg-white text-amber-900 font-bold hover:bg-amber-100 whitespace-nowrap"
+    },
+    "全員を元に戻す"
+  ))), /* @__PURE__ */ React.createElement("p", { className: "text-[10px] text-gray-500 mt-1 leading-snug" }, year, "年", month, "月だけ公休数を変えたい常勤の人に、日数を入れます。空欄の人は", offRule.mode === "hours" ? "、勤務時間から計算した日数" : `全体の公休日数（${requiredOffDays}日）`, "になります。ほかの月には影響しません。自動作成の前に入れてください。作ったあとに変えたときは、「↩️ 戻る」を日勤と公休が消えるまで押してから、ステップ3の「日勤一括配置」をやり直します（マスを直接直してもかまいません）。")), /* @__PURE__ */ React.createElement("div", { className: "max-h-[50dvh] overflow-auto mb-4 border rounded" }, /* @__PURE__ */ React.createElement("table", { className: "w-full text-sm min-w-[690px]" }, /* @__PURE__ */ React.createElement("thead", { className: "bg-gray-50 sticky top-0 z-10 shadow-sm" }, /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("th", { className: "p-2 text-left min-w-[100px]" }, "名前"), multiUnit && /* @__PURE__ */ React.createElement("th", { className: "p-2 text-left min-w-[150px]" }, "ユニット"), /* @__PURE__ */ React.createElement("th", { className: "p-2 text-left min-w-[110px]" }, "グループ"), /* @__PURE__ */ React.createElement("th", { className: "p-2 text-left min-w-[110px]" }, "職種"), /* @__PURE__ */ React.createElement("th", { className: "p-2 text-center whitespace-nowrap min-w-[80px]" }, "夜勤回数"), /* @__PURE__ */ React.createElement("th", { className: "p-2 text-center whitespace-nowrap min-w-[90px] leading-tight" }, "公休数", /* @__PURE__ */ React.createElement("span", { className: "block text-[10px] font-normal text-amber-800" }, month, "月だけ")), /* @__PURE__ */ React.createElement("th", { className: "p-2 text-center whitespace-nowrap min-w-[70px]" }, "ペア禁止"), /* @__PURE__ */ React.createElement("th", { className: "p-2 text-center whitespace-nowrap min-w-[140px]" }, "個別時間(非常勤等)"), /* @__PURE__ */ React.createElement("th", { className: "p-2 w-10" }))), /* @__PURE__ */ React.createElement("tbody", null, (multiUnit ? units.flatMap((u) => allStaffData.filter((st) => unitOfStaff(st) === u.id)) : allStaffData).map((s) => {
     var _a2, _b, _c;
     return /* @__PURE__ */ React.createElement("tr", { key: s.id, className: "border-t" }, /* @__PURE__ */ React.createElement("td", { className: "p-2" }, /* @__PURE__ */ React.createElement(
       "input",
@@ -6797,7 +6943,20 @@ function App() {
         value: nightTargetsBase[s.id] || "",
         onChange: (e) => handleTargetChange(s.id, e.target.value)
       }
-    ), /* @__PURE__ */ React.createElement("span", { className: "text-xs text-gray-500" }, "回")) : /* @__PURE__ */ React.createElement("span", { className: "text-xs text-gray-400" }, "-")), /* @__PURE__ */ React.createElement("td", { className: "p-2 text-center" }, ["A", "D"].includes(s.group) ? /* @__PURE__ */ React.createElement(
+    ), /* @__PURE__ */ React.createElement("span", { className: "text-xs text-gray-500" }, "回")) : /* @__PURE__ */ React.createElement("span", { className: "text-xs text-gray-400" }, "-")), /* @__PURE__ */ React.createElement("td", { className: "p-2 text-center" }, s.isCustomTime ? /* @__PURE__ */ React.createElement("span", { className: "text-[10px] text-gray-400 whitespace-nowrap", title: "個別時間がONの人は、右の「個別時間」の公休数を使います" }, "右の欄で設定") : /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-center gap-1" }, /* @__PURE__ */ React.createElement(
+      "input",
+      {
+        type: "number",
+        min: "0",
+        max: daysInMonth,
+        "aria-label": `${s.name}の${month}月だけの公休数`,
+        placeholder: String(getTargetOffDays(s)),
+        className: `border rounded w-12 p-1 text-right text-xs ${hasMonthOff(s) ? "bg-amber-100 border-amber-400 font-bold" : ""}`,
+        value: hasMonthOff(s) ? monthOffDays[s.id] : "",
+        onChange: (e) => handleMonthOffChange(s.id, e.target.value),
+        title: `${year}年${month}月だけの公休数。空欄なら${offRule.mode === "hours" ? "勤務時間から計算した日数" : "全体の公休日数"}になります`
+      }
+    ), /* @__PURE__ */ React.createElement("span", { className: "text-xs text-gray-500" }, "日"))), /* @__PURE__ */ React.createElement("td", { className: "p-2 text-center" }, ["A", "D"].includes(s.group) ? /* @__PURE__ */ React.createElement(
       "button",
       {
         onClick: () => setSettingForbiddenPairsFor(s.id),

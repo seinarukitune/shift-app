@@ -170,7 +170,7 @@
     <figure><img src="manual_img/main.jpg?v=23" alt="アプリのメイン画面" loading="lazy"><figcaption>メイン画面（職員名は架空です）</figcaption></figure>
     <table>
       <tr><th>場所</th><th>内容</th></tr>
-      <tr><td>いちばん上の帯</td><td><span class="ui">◀ 2026.11 ▶</span> で作成する年月を切り替えます。<span class="ui">公休: 9 日</span> はその月の公休日数です（初期値は31日の月が9日、それ以外は8日）。<span class="ui">📖 使い方</span> でこの説明書が開きます。</td></tr>
+      <tr><td>いちばん上の帯</td><td><span class="ui">◀ 2026.11 ▶</span> で作成する年月を切り替えます。<span class="ui">公休: 9 日</span> はその月の公休日数です（初期値は31日の月が9日、それ以外は8日）。その月だけ公休数を変えた人がいると、横に <span class="ui">個別〇名</span> と出ます。<span class="ui">📖 使い方</span> でこの説明書が開きます。</td></tr>
       <tr><td>メッセージ欄</td><td>いま何をする段階か、処理の結果、うまくいかなかった理由などが表示されます。<b>迷ったらまずここを読んでください。</b></td></tr>
       <tr><td>操作ボタン</td><td>ステップごとに表示が変わります。左端の <span class="ui">⚙️ 設定</span>（職員設定・人数設定・時間設定・前月夜勤・設定ファイルの保存/読込）は、どのステップでも表示されます。ステップ0には <span class="ui">⚡ 自動作成（全ステップ）</span> もあります。右側の <span class="ui">🔒 一括ロック</span> <span class="ui">🔓 全解除</span> <span class="ui">💾 CSV</span> <span class="ui">🖨️ 印刷</span> <span class="ui">↩️ 戻る</span> <span class="ui">◀</span> <span class="ui">🗑️</span> はいつでも使えます（<a href="#edit">7章</a>）。</td></tr>
       <tr><td>ステップ表示</td><td><span class="ui">0. 設定</span>〜<span class="ui">5. 早遅均</span> のうち、今いるステップが青く表示されます。</td></tr>
@@ -208,7 +208,7 @@
     <figure><img src="manual_img/settings.jpg?v=23" alt="設定の画面" loading="lazy"><figcaption><span class="ui">⚙️ 設定</span> を押すと出る画面。ここから各設定を開きます。</figcaption></figure>
 
     <h3>5-1　職員設定（<span class="ui">⚙️ 設定</span> → <span class="ui">👥 職員設定</span>）</h3>
-    <figure><img src="manual_img/staff.jpg?v=23" alt="職員設定の画面" loading="lazy"><figcaption>職員設定。初期状態では見本として「職員A〜C」が入っています。上の「ユニット」で、ユニットの追加や名前の変更ができます。</figcaption></figure>
+    <figure><img src="manual_img/staff.jpg?v=24.2" alt="職員設定の画面" loading="lazy"><figcaption>職員設定。初期状態では見本として「職員A〜C」が入っています。上の「ユニット」で、ユニットの追加や名前の変更ができます。</figcaption></figure>
     <table>
       <tr><th>項目</th><th>内容</th></tr>
       <tr><td>名前</td><td>職員名。CSVの読み込みや希望休の取り込みでは、この名前で照合します。</td></tr>
@@ -219,6 +219,7 @@
         <b>夜勤 (D:当明当明 不可)</b>：夜勤に入るが、夜勤を続けて入れない職員（負担軽減のための夜勤）</td></tr>
       <tr><td>職種</td><td>介護福祉士・実務者研修・初任者研修・無資格から選びます。看護師など、ほかの職種は表の下の「職種の項目」で追加できます。職種は、CSVの書き出しや、夜勤に必ず入れる職種の指定（5-2）に使います。</td></tr>
       <tr><td>夜勤回数</td><td>その職員の月の夜勤回数の目標です（夜勤グループのみ）。</td></tr>
+      <tr><td>公休数（〇月だけ）</td><td>表示している月だけ、常勤の公休数を職員ごとに変えるときに日数を入れます。空欄の人は全体の公休日数になります。くわしくは下の「<a href="#monthoff">特別な月だけ、公休数を職員ごとに変える</a>」をご覧ください。</td></tr>
       <tr><td>ペア禁止</td><td><span class="ui">設定</span> から、同じ夜勤に一緒に入れない職員を選びます。<br>※ ペア禁止は「なるべく避ける」条件で、夜勤回数をそろえるために破られることがあります。「毎晩、看護師を1名入れる」など職種で組み合わせを決めたいときは、5-2の「夜勤に必ず1名含める職種」を使ってください。</td></tr>
       <tr><td>個別時間（非常勤等）</td><td>ONにすると、その職員だけの条件を設定できます。
         <ul style="margin:4px 0 0; padding-left:20px">
@@ -231,6 +232,24 @@
         </ul></td></tr>
       <tr><td>追加・削除</td><td><span class="ui">＋ 新規追加</span> で職員を追加、行の右端の × で削除します。</td></tr>
     </table>
+
+    <h4 id="monthoff">特別な月だけ、公休数を職員ごとに変える（常勤）</h4>
+    <p>ふだんは全員同じ公休数でも、その月だけ一部の人の日数を変えたいときに使います。</p>
+    <figure><img src="manual_img/offdays.jpg?v=24.2" alt="この月だけの公休数を入れた画面" loading="lazy"><figcaption>職員B・D・Eの公休数を、1月だけ変えた例（職員名は架空です）</figcaption></figure>
+    <ol>
+      <li>画面上部の <span class="ui">◀ ▶</span> で、変えたい月を表示します。</li>
+      <li><span class="ui">⚙️ 設定</span> → <span class="ui">👥 職員設定</span> の「公休数（〇月だけ）」に、変えたい人の日数を入れます。ほかの人は空欄のままにします。</li>
+      <li>自動作成をします。入れた日数に合わせて公休が入ります。</li>
+    </ol>
+    <ul>
+      <li>入れた日数は<b>その月だけ</b>に使います。ほかの月には影響しません（次の月は空欄に戻ります）。<span class="ui">🗑️</span> でシフトを空にしても残ります。</li>
+      <li>変えた人は、シフト表の「休」に「実際の数/入れた日数」が出て、画面上部に <span class="ui">個別〇名</span> と出ます。</li>
+      <li>1人だけやめるときは欄を空にします。まとめてやめるときは <span class="ui">全員を元に戻す</span> を押します。</li>
+      <li>シフトを作ったあとに変えたときは、<span class="ui">↩️ 戻る</span> を日勤と公休が消えるまで押してから、ステップ3の <span class="ui">🤖 日勤一括配置</span> をやり直してください。マスを直接直してもかまいません。</li>
+      <li>「勤務時間で公休数を決める」（<a href="#hours">5-4</a>）を使っているときも、日数を入れた人は、その日数が優先されます。</li>
+      <li>非常勤（個別時間ON）の人は、「個別時間」の中の公休数を使います。こちらは毎月同じ日数になります。</li>
+      <li>設定ファイル（設定保存）には入りません。</li>
+    </ul>
 
     <h3>5-2　必要人数（<span class="ui">⚙️ 設定</span> → <span class="ui">📊 人数設定</span>）</h3>
     <figure><img src="manual_img/targets.jpg?v=23" alt="必要人数設定の画面" loading="lazy"><figcaption>必要人数設定。曜日ごとに入力します。</figcaption></figure>
@@ -506,6 +525,8 @@
       それでもばらつく場合は、<span class="ui">📊 人数設定</span> の日勤の必要数が実際の職員数に合っているか確認してください。必要数を実態に近づけるほど、人数がそろいやすくなります。</details>
     <details><summary>シフト表を印刷したい</summary>
       画面右上の <span class="ui">🖨️ 印刷</span> を押し、印刷したい情報にチェックを入れて <span class="ui">🖨️ 印刷する</span> を押してください。印刷されるのはシフト表だけです。色が出ないときは、ブラウザの印刷画面で「背景のグラフィック」をオンにしてください。表が用紙に収まらないときは、用紙をA3横にするか、ブラウザの印刷画面で倍率を下げてください。</details>
+    <details><summary>今月だけ、一部の常勤の公休数を変えたい</summary>
+      <span class="ui">👥 職員設定</span> の「公休数（〇月だけ）」に、その人の日数を入れてから自動作成してください（<a href="#monthoff">5-1</a>）。ほかの月には影響しません。</details>
     <details><summary>月の勤務時間（例：170時間以上）で公休数を決めたい</summary>
       <span class="ui">⚙️ 設定</span> → <span class="ui">⏰ 時間設定</span> の「公休の決め方」で「勤務時間で決める」を選び、目標（法定上限か指定の時間）と、勤務ごとの実働時間を入れてください（<a href="#hours">5-4</a>）。常勤の職員は、夜勤の回数などに合わせて職員ごとに公休数が計算されます。</details>
     <details><summary>ユニットごとにシフトを作りたい</summary>
